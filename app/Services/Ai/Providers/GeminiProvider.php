@@ -6,6 +6,7 @@ use App\Contracts\AiProviderInterface;
 use App\DTOs\AiJokeResult;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Throwable;
 
 class GeminiProvider implements AiProviderInterface
@@ -17,9 +18,9 @@ class GeminiProvider implements AiProviderInterface
 
     public function generateJoke(string $systemPrompt, string $userPrompt, array $options = []): AiJokeResult
     {
-        $apiKey = (string) config('aiketawa.ai.providers.gemini.api_key');
-        $model = (string) config('aiketawa.ai.providers.gemini.model', 'gemini-2.5-flash');
-        $baseUrl = rtrim((string) config('aiketawa.ai.providers.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta'), '/');
+        $apiKey = (string) ($options['api_key'] ?? config('aiketawa.ai.providers.gemini.api_key'));
+        $model = (string) ($options['model'] ?? config('aiketawa.ai.providers.gemini.model', 'gemini-2.5-flash'));
+        $baseUrl = rtrim((string) ($options['base_url'] ?? config('aiketawa.ai.providers.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta')), '/');
         $timeout = (int) config('aiketawa.ai.timeout_seconds', 15);
 
         if ($apiKey === '') {
@@ -65,13 +66,14 @@ class GeminiProvider implements AiProviderInterface
 
             if (! $response->successful()) {
                 $status = $response->status();
+                $providerMsg = mb_substr((string) data_get($response->json(), 'error.message', 'Gemini request failed.'), 0, 200);
 
                 return new AiJokeResult(
                     success: false,
                     provider: $this->name(),
                     latencyMs: $latencyMs,
                     errorCode: $status === 429 ? 'rate_limited' : "http_{$status}",
-                    errorMessage: 'Gemini request failed.',
+                    errorMessage: $providerMsg,
                 );
             }
 
@@ -108,6 +110,40 @@ class GeminiProvider implements AiProviderInterface
                 errorCode: 'exception',
                 errorMessage: $e->getMessage(),
             );
+        }
+    }
+
+    public function listModels(string $apiKey, ?string $baseUrl = null): array
+    {
+        $resolvedBaseUrl = rtrim((string) ($baseUrl ?: config('aiketawa.ai.providers.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta')), '/');
+        if ($apiKey === '') {
+            return ['success' => false, 'models' => [], 'error_message' => 'API Key kosong.'];
+        }
+
+        try {
+            $response = Http::timeout(10)
+                ->acceptJson()
+                ->withHeaders(['x-goog-api-key' => $apiKey])
+                ->get("{$resolvedBaseUrl}/models");
+
+            if (! $response->successful()) {
+                $msg = mb_substr((string) data_get($response->json(), 'error.message', "HTTP {$response->status()}"), 0, 200);
+
+                return ['success' => false, 'models' => [], 'error_message' => $msg];
+            }
+
+            $models = collect($response->json('models', []))
+                ->filter(static fn (mixed $item): bool => is_array($item) && in_array('generateContent', $item['supportedGenerationMethods'] ?? [], true))
+                ->map(static fn (array $item): string => Str::after((string) ($item['name'] ?? ''), 'models/'))
+                ->filter(static fn (string $id): bool => trim($id) !== '')
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            return ['success' => true, 'models' => $models];
+        } catch (Throwable $e) {
+            return ['success' => false, 'models' => [], 'error_message' => mb_substr($e->getMessage(), 0, 200)];
         }
     }
 }

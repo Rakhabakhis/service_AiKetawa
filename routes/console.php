@@ -1,8 +1,29 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+Schedule::command('jokes:flush-likes')
+    ->everyTwoMinutes()
+    ->withoutOverlapping();
+
+Schedule::command('tokens:sync-expired')
+    ->hourly()
+    ->withoutOverlapping();
+
+Schedule::command('jokes:daily-fallback')
+    ->dailyAt('00:05')
+    ->timezone('Asia/Jakarta')
+    ->withoutOverlapping();
+
+Schedule::command('logs:anonymize-ips')
+    ->dailyAt('02:00')
+    ->timezone('Asia/Jakarta')
+    ->withoutOverlapping();
+
+Schedule::command('model:prune', ['--chunk' => 2000])
+    ->dailyAt('03:00')
+    ->timezone('Asia/Jakarta')
+    ->withoutOverlapping();
+
+Schedule::command('horizon:snapshot')
+    ->everyFiveMinutes();

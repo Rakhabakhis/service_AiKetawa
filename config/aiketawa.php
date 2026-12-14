@@ -47,14 +47,18 @@ return [
         'prompt_max_length' => (int) env('AI_PROMPT_MAX_LENGTH', 300),
         'default_max_tokens' => (int) env('AI_DEFAULT_MAX_TOKENS', 320),
         'default_temperature' => (float) env('AI_DEFAULT_TEMPERATURE', 0.85),
+        'max_attempts_per_provider' => (int) env('AI_MAX_ATTEMPTS_PER_PROVIDER', 2),
+        'key_cooldown_seconds' => (int) env('AI_KEY_COOLDOWN_SECONDS', 60),
         'providers' => [
             'gemini' => [
                 'api_key' => env('GEMINI_API_KEY'),
+                'api_keys' => env('GEMINI_API_KEYS'),
                 'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
                 'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
             ],
             'openai' => [
                 'api_key' => env('OPENAI_API_KEY'),
+                'api_keys' => env('OPENAI_API_KEYS'),
                 'model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
                 'base_url' => env('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
             ],
@@ -74,5 +78,11 @@ return [
     'retention' => [
         'log_ip_anonymize_days' => (int) env('LOG_IP_ANONYMIZE_DAYS', 14),
         'log_prune_days' => (int) env('LOG_PRUNE_DAYS', 90),
+    ],
+
+    'alerting' => [
+        'email' => env('ALERT_EMAIL'),
+        'webhook_url' => env('ALERT_WEBHOOK_URL'),
+        'throttle_seconds' => (int) env('ALERT_THROTTLE_SECONDS', 300),
     ],
 ];

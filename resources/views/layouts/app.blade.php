@@ -13,50 +13,80 @@
 <html lang="id" class="scroll-smooth">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'AI Ketawa — Generator Jokes AI & Hiburan Segar')</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>@yield('title', 'AI Ketawa × Telkomsel — Hiburan & Jokes AI Harian')</title>
     <meta name="description" content="@yield('description', 'Bikin jokes receh, satir kantoran, hingga tebak-tebakan lucu dalam hitungan detik bersama AI Ketawa.')">
 
     {{-- Open Graph Meta Tags --}}
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="AI Ketawa">
-    <meta property="og:title" content="@yield('og_title', 'AI Ketawa — Generator Jokes AI & Hiburan Segar')">
+    <meta property="og:title" content="@yield('og_title', 'AI Ketawa × Telkomsel — Hiburan & Jokes AI Harian')">
     <meta property="og:description" content="@yield('og_description', 'Platform hiburan jokes AI berbahasa Indonesia, jokes harian, dan tantangan lucu.')">
-    <meta property="og:url" content="{{ url()->current() }}">
+    <meta property="og:url" content="@yield('og_url', url()->current())">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body
-    class="min-h-screen bg-[#FAF7F0] text-[#18181B] antialiased selection:bg-amber-300 selection:text-zinc-950"
+    class="min-h-dvh flex flex-col bg-background text-on-background font-sans antialiased selection:bg-secondary-container selection:text-on-secondary-fixed"
     x-data="aiKetawaApp({
         token: @js($tokenPayload),
         promptMaxLength: {{ (int) config('aiketawa.ai.prompt_max_length', 300) }},
         packageActivationUrl: @js($packageInfo['activation_url'] ?? route('faq'))
     })"
 >
-    <header class="border-b-2 border-zinc-900 bg-[#FAF7F0]">
-        <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-            <a href="{{ route('home') }}" class="inline-flex items-center gap-2.5 font-extrabold tracking-tight text-zinc-950">
-                <span class="inline-flex h-9 w-9 items-center justify-center rounded-lg border-2 border-zinc-900 bg-amber-400 text-base font-black">AK</span>
-                <span class="text-xl">AI Ketawa</span>
+    {{-- Top Navigation Bar (Mobile Compact & Desktop Inline) --}}
+    <header class="sticky top-0 z-50 w-full bg-surface-container-lowest/95 backdrop-blur-sm border-b border-outline-variant/30 shadow-xs">
+        <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <a href="{{ route('home') }}" class="flex items-center gap-2.5 active:scale-95 transition-transform duration-150 shrink-0">
+                <div class="flex h-8 w-8 items-center justify-center rounded-full bg-secondary-container shadow-xs">
+                    <svg class="h-5 w-5 text-on-secondary-fixed" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-3.5 7c.83 0 1.5.67 1.5 1.5S9.33 12 8.5 12 7 11.33 7 10.5 7.67 9 8.5 9zm7 0c.83 0 1.5.67 1.5 1.5S16.33 12 15.5 12 14 11.33 14 10.5 14.67 9 15.5 9zm-3.5 8.5c-2.67 0-4.92-1.67-5.74-4h11.48c-.82 2.33-3.07 4-5.74 4z"/>
+                    </svg>
+                </div>
+                <span class="font-display text-lg font-extrabold tracking-tight text-primary">AI Ketawa</span>
             </a>
 
-            <nav aria-label="Navigasi utama" class="flex flex-wrap items-center gap-2 sm:gap-3">
-                <a href="{{ route('home') }}" class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-900/5">
+            {{-- Desktop Navigation Links --}}
+            <nav aria-label="Navigasi utama" class="hidden md:flex items-center gap-1">
+                <a
+                    href="{{ route('home') }}"
+                    @class([
+                        'inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-bold transition-colors',
+                        'bg-primary-fixed text-primary' => request()->routeIs('home'),
+                        'text-on-surface-variant hover:bg-surface-container hover:text-primary' => ! request()->routeIs('home'),
+                    ])
+                >
                     Beranda
                 </a>
-                <a href="{{ route('faq') }}" class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-900/5">
+                <a href="{{ route('home') }}#jokes-hari-ini" class="inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-primary transition-colors">
+                    Jokes Hari Ini
+                </a>
+                <a href="{{ route('home') }}#kuis" class="inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-primary transition-colors">
+                    Kuis
+                </a>
+                <a href="{{ route('faq') }}" @class([
+                    'inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-semibold transition-colors',
+                    'bg-primary-fixed text-primary font-bold' => request()->routeIs('faq'),
+                    'text-on-surface-variant hover:bg-surface-container hover:text-primary' => ! request()->routeIs('faq'),
+                ])>
                     FAQ &amp; Paket
                 </a>
+            </nav>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <div class="inline-flex items-center gap-1.5 rounded-full bg-tertiary-fixed px-2.5 py-1">
+                    <span class="h-2 w-2 rounded-full bg-tertiary-container"></span>
+                    <span class="text-[11px] font-bold text-on-tertiary-fixed-variant">Telkomsel</span>
+                </div>
 
                 <template x-if="token">
                     <button
                         type="button"
                         @click="openStatusModal()"
-                        class="inline-flex min-h-11 items-center gap-2 rounded-lg border-2 border-zinc-900 bg-amber-300 px-3.5 text-sm font-bold text-zinc-950 transition hover:bg-amber-400"
+                        class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-on-primary shadow-xs transition hover:bg-primary-container active:scale-95"
                     >
                         <span>Cek Status</span>
-                        <span class="rounded bg-zinc-950 px-1.5 py-0.5 text-xs font-bold text-amber-300" x-text="`${token.remaining_uses}/${token.max_uses}`"></span>
+                        <span class="rounded-full bg-secondary-container px-1.5 py-0.5 text-[10px] font-extrabold text-on-secondary-fixed tabular-nums" x-text="`${token.remaining_uses}/${token.max_uses}`"></span>
                     </button>
                 </template>
 
@@ -64,46 +94,133 @@
                     <button
                         type="button"
                         @click="openTokenModal()"
-                        class="inline-flex min-h-11 items-center rounded-lg border-2 border-zinc-900 bg-zinc-900 px-4 text-sm font-bold text-[#FAF7F0] transition hover:bg-zinc-800"
+                        class="inline-flex min-h-9 cursor-pointer items-center rounded-full bg-primary px-3.5 py-1.5 text-xs font-bold text-on-primary shadow-xs transition hover:bg-primary-container active:scale-95"
                     >
-                        Masukkan Token
+                        Cek Status
                     </button>
                 </template>
-            </nav>
+            </div>
         </div>
     </header>
 
-    <main>
+    <main class="flex-1">
         @yield('content')
     </main>
 
-    <footer class="mt-16 border-t-2 border-zinc-900 bg-[#F3EFE4]">
-        <div class="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-8 text-sm text-zinc-700 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <p class="font-semibold text-zinc-900">AI Ketawa — Hiburan cepat, langsung punchline.</p>
-            <div class="flex items-center gap-4">
-                <a href="{{ route('home') }}" class="underline decoration-zinc-400 underline-offset-4 hover:text-zinc-950">Beranda</a>
-                <a href="{{ route('faq') }}" class="underline decoration-zinc-400 underline-offset-4 hover:text-zinc-950">FAQ &amp; Aktivasi Paket</a>
+    {{-- Footer --}}
+    <footer class="mt-8 bg-surface-container-low border-t border-outline-variant/30 pb-24 md:pb-8">
+        <div class="mx-auto max-w-6xl px-4 py-7 sm:px-6">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <div class="flex items-center gap-3 mb-2">
+                        <div class="flex items-center gap-2">
+                            <div class="flex h-7 w-7 items-center justify-center rounded-full bg-secondary-container">
+                                <svg class="h-4 w-4 text-on-secondary-fixed" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-3.5 7c.83 0 1.5.67 1.5 1.5S9.33 12 8.5 12 7 11.33 7 10.5 7.67 9 8.5 9zm7 0c.83 0 1.5.67 1.5 1.5S16.33 12 15.5 12 14 11.33 14 10.5 14.67 9 15.5 9zm-3.5 8.5c-2.67 0-4.92-1.67-5.74-4h11.48c-.82 2.33-3.07 4-5.74 4z"/>
+                                </svg>
+                            </div>
+                            <span class="font-display text-base font-extrabold text-primary">AI Ketawa</span>
+                        </div>
+                        <div class="inline-flex items-center gap-1 rounded-full bg-tertiary-fixed px-2.5 py-0.5">
+                            <span class="h-1.5 w-1.5 rounded-full bg-tertiary-container"></span>
+                            <span class="text-[11px] font-bold text-on-tertiary-fixed-variant">Telkomsel</span>
+                        </div>
+                    </div>
+                    <p class="text-xs text-on-surface-variant">Ketawa hari ini, lebih baik esok.</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-4 text-xs font-semibold text-on-surface-variant">
+                    <a href="{{ route('home') }}" class="hover:text-primary transition-colors">Beranda</a>
+                    <a href="{{ route('faq') }}" class="hover:text-primary transition-colors">FAQ &amp; Aktivasi Paket</a>
+                    <span class="text-outline">&copy; {{ date('Y') }} AI Ketawa. Powered by Telkomsel.</span>
+                </div>
             </div>
         </div>
     </footer>
+
+    {{-- Mobile Floating Bottom Navigation Bar (< md only) --}}
+    <nav
+        aria-label="Navigasi bawah"
+        class="md:hidden fixed bottom-3 left-3 right-3 mx-auto max-w-md z-40 rounded-full bg-surface-container-low/95 backdrop-blur-md shadow-lg border border-outline-variant/40 px-2 py-1.5 flex items-center justify-between"
+        style="padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));"
+    >
+        <a
+            href="{{ route('home') }}"
+            @class([
+                'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-3 py-1.5 text-[11px] transition-colors',
+                'bg-surface-container-lowest text-primary font-bold shadow-xs' => request()->routeIs('home'),
+                'text-on-surface-variant font-semibold hover:text-primary' => ! request()->routeIs('home'),
+            ])
+        >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/>
+            </svg>
+            <span>Beranda</span>
+        </a>
+
+        <a
+            href="{{ route('home') }}#jokes-hari-ini"
+            class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-primary transition-colors"
+        >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <path stroke-linecap="round" d="M8.5 14.5c.8 1.5 2.1 2.2 3.5 2.2s2.7-.7 3.5-2.2"/>
+                <circle cx="9" cy="10" r="1" fill="currentColor"/>
+                <circle cx="15" cy="10" r="1" fill="currentColor"/>
+            </svg>
+            <span>Jokes</span>
+        </a>
+
+        <a
+            href="{{ route('home') }}#tanya-ai-hero"
+            @click="if (document.getElementById('ai-prompt-input')) { setTimeout(() => document.getElementById('ai-prompt-input').focus(), 200); }"
+            class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full bg-primary px-4 py-2 -mt-5 text-on-primary font-bold shadow-lg active:scale-95 transition-transform whitespace-nowrap"
+        >
+            <svg class="h-5 w-5 text-secondary-container" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2zm7 12 1 2.8L23 18l-3 1.2L19 22l-1-2.8L15 18l3-1.2L19 14z"/>
+            </svg>
+            <span class="text-[11px] leading-none">Tanya AI</span>
+        </a>
+
+        <a
+            href="{{ route('home') }}#kuis"
+            class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-primary transition-colors"
+        >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z"/>
+            </svg>
+            <span>Kuis</span>
+        </a>
+
+        <button
+            type="button"
+            @click="token ? openStatusModal() : openTokenModal()"
+            class="flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-primary transition-colors"
+        >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="m9 12 2 2 4-4m5.618-4.016A11.955 11.955 0 0 1 12 2.944a11.955 11.955 0 0 1-8.618 3.04A12.02 12.02 0 0 0 3 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016Z"/>
+            </svg>
+            <span>Status</span>
+        </button>
+    </nav>
 
     {{-- Modal Input Kode Token --}}
     <dialog
         x-ref="tokenDialog"
         closedby="any"
         aria-labelledby="token-modal-title"
-        class="m-auto w-[min(92vw,28rem)] rounded-2xl border-2 border-zinc-900 bg-[#FAF7F0] p-6 text-zinc-950 shadow-[6px_6px_0_0_#18181B]"
+        class="m-auto w-[min(92vw,28rem)] rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-6 text-on-surface shadow-xl"
     >
         <div class="flex items-start justify-between gap-4">
             <div>
-                <h2 id="token-modal-title" class="text-xl font-extrabold">Masukkan Kode Token</h2>
-                <p class="mt-1 text-sm text-zinc-600">Gunakan 1 kode token aktif untuk 3x generate jokes AI &amp; akses konten eksklusif.</p>
+                <h2 id="token-modal-title" class="text-xl font-extrabold text-primary">Masukkan Kode Token</h2>
+                <p class="mt-1 text-sm text-on-surface-variant">Gunakan 1 kode token aktif untuk generate jokes AI &amp; akses konten eksklusif.</p>
             </div>
             <button
                 type="button"
                 @click="closeTokenModal()"
                 aria-label="Tutup dialog"
-                class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-zinc-900 bg-white font-bold hover:bg-zinc-100"
+                class="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-outline-variant/60 bg-surface-container-low font-bold text-on-surface hover:bg-surface-container"
             >
                 &times;
             </button>
@@ -111,7 +228,7 @@
 
         <form @submit.prevent="submitToken()" class="mt-5 space-y-4">
             <div>
-                <label for="modal-token-code" class="block text-sm font-bold text-zinc-900">Kode Token</label>
+                <label for="modal-token-code" class="block text-sm font-bold text-on-surface">Kode Token</label>
                 <input
                     id="modal-token-code"
                     name="token_code"
@@ -124,19 +241,19 @@
                     spellcheck="false"
                     enterkeyhint="done"
                     placeholder="Contoh: KTW8M2P9XQ"
-                    class="mt-1.5 min-h-12 w-full rounded-xl border-2 border-zinc-900 bg-white px-4 font-mono text-base font-bold uppercase tracking-wider text-zinc-950 placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-400"
+                    class="mt-1.5 min-h-12 w-full rounded-xl border border-outline-variant bg-surface-container-low px-4 font-mono text-base font-bold uppercase tracking-wider text-on-surface placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
                 >
             </div>
 
             <div role="status" aria-live="polite">
-                <p x-show="tokenError" x-text="tokenError" class="rounded-lg border border-rose-600 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700"></p>
+                <p x-show="tokenError" x-text="tokenError" class="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700"></p>
             </div>
 
             <div class="flex flex-col gap-2.5 sm:flex-row">
                 <button
                     type="submit"
                     :disabled="verifying"
-                    class="inline-flex min-h-12 flex-1 items-center justify-center rounded-xl border-2 border-zinc-900 bg-amber-400 px-4 text-sm font-extrabold text-zinc-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-60"
+                    class="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center rounded-xl bg-primary px-4 text-sm font-extrabold text-on-primary transition hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
                 >
                     <span x-show="!verifying">Aktifkan Token</span>
                     <span x-show="verifying">Memeriksa...</span>
@@ -144,7 +261,8 @@
 
                 <a
                     :href="packageActivationUrl"
-                    class="inline-flex min-h-12 items-center justify-center rounded-xl border-2 border-zinc-900 bg-white px-4 text-sm font-bold text-zinc-900 transition hover:bg-zinc-100"
+                    @click="window.trackAiKetawaEvent('package_cta_clicked')"
+                    class="inline-flex min-h-12 items-center justify-center rounded-xl border border-outline-variant bg-white px-4 text-sm font-bold text-primary transition hover:bg-surface-container-low"
                 >
                     Aktivasi Paket
                 </a>
@@ -157,15 +275,15 @@
         x-ref="statusDialog"
         closedby="any"
         aria-labelledby="status-modal-title"
-        class="m-auto w-[min(92vw,28rem)] rounded-2xl border-2 border-zinc-900 bg-[#FAF7F0] p-6 text-zinc-950 shadow-[6px_6px_0_0_#18181B]"
+        class="m-auto w-[min(92vw,28rem)] rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-6 text-on-surface shadow-xl"
     >
         <div class="flex items-start justify-between gap-4">
-            <h2 id="status-modal-title" class="text-xl font-extrabold">Status Token Aktif</h2>
+            <h2 id="status-modal-title" class="text-xl font-extrabold text-primary">Status Token Aktif</h2>
             <button
                 type="button"
                 @click="closeStatusModal()"
                 aria-label="Tutup dialog"
-                class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-zinc-900 bg-white font-bold hover:bg-zinc-100"
+                class="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-outline-variant/60 bg-surface-container-low font-bold text-on-surface hover:bg-surface-container"
             >
                 &times;
             </button>
@@ -173,21 +291,21 @@
 
         <template x-if="token">
             <div class="mt-4 space-y-4">
-                <div class="rounded-xl border-2 border-zinc-900 bg-white p-4">
+                <div class="rounded-xl border border-outline-variant/50 bg-surface-container-low p-4">
                     <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold uppercase tracking-wider text-zinc-500">Kode Token</span>
-                        <span class="rounded-md border border-zinc-900 bg-amber-300 px-2 py-0.5 text-xs font-bold text-zinc-950" x-text="token.status_label"></span>
+                        <span class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Kode Token</span>
+                        <span class="rounded-full bg-secondary-fixed px-2.5 py-0.5 text-xs font-bold text-on-secondary-fixed" x-text="token.status_label"></span>
                     </div>
-                    <p class="mt-1 font-mono text-xl font-black tracking-wider text-zinc-950" x-text="token.code"></p>
+                    <p class="mt-1 font-mono text-xl font-extrabold tracking-wider text-primary" x-text="token.code"></p>
 
-                    <div class="mt-4 grid grid-cols-2 gap-3 border-t border-zinc-200 pt-3 text-sm">
+                    <div class="mt-4 grid grid-cols-2 gap-3 border-t border-outline-variant/40 pt-3 text-sm">
                         <div>
-                            <span class="block text-xs text-zinc-500">Sisa Kuota AI</span>
-                            <span class="font-extrabold text-zinc-950" x-text="`${token.remaining_uses} / ${token.max_uses}`"></span>
+                            <span class="block text-xs text-on-surface-variant">Sisa Kuota AI</span>
+                            <span class="font-extrabold text-on-surface tabular-nums" x-text="`${token.remaining_uses} / ${token.max_uses}`"></span>
                         </div>
                         <div>
-                            <span class="block text-xs text-zinc-500">Masa Berlaku</span>
-                            <span class="font-semibold text-zinc-900" x-text="token.expires_at ? new Date(token.expires_at).toLocaleDateString('id-ID') : 'Tanpa batas'"></span>
+                            <span class="block text-xs text-on-surface-variant">Masa Berlaku</span>
+                            <span class="font-semibold text-on-surface" x-text="token.expires_at ? new Date(token.expires_at).toLocaleDateString('id-ID') : 'Tanpa batas'"></span>
                         </div>
                     </div>
                 </div>
@@ -196,7 +314,7 @@
                     <button
                         type="button"
                         @click="closeStatusModal(); openTokenModal();"
-                        class="inline-flex min-h-12 flex-1 items-center justify-center rounded-xl border-2 border-zinc-900 bg-amber-400 px-4 text-sm font-extrabold text-zinc-950 hover:bg-amber-300"
+                        class="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center rounded-xl bg-secondary-container px-4 text-sm font-extrabold text-on-secondary-fixed hover:brightness-95"
                     >
                         Ganti Kode Token
                     </button>
@@ -204,7 +322,7 @@
                         type="button"
                         @click="logoutToken()"
                         :disabled="loggingOut"
-                        class="inline-flex min-h-12 items-center justify-center rounded-xl border-2 border-zinc-900 bg-white px-4 text-sm font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                        class="inline-flex min-h-12 cursor-pointer items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-4 text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
                     >
                         Keluar
                     </button>

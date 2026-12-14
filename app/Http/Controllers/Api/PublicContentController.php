@@ -2,62 +2,68 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Enums\AccessLevel;
 use App\Http\Controllers\Controller;
-use App\Models\Category;
-use App\Models\StaticJoke;
 use App\Services\Content\PublicContentCacheService;
+use App\Services\Token\TokenSessionService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Http\Request;
 
 class PublicContentController extends Controller
 {
     public function __construct(
         private readonly PublicContentCacheService $cacheService,
+        private readonly TokenSessionService $tokenSessionService,
     ) {}
 
     public function index(): JsonResponse
     {
-        $categories = Cache::remember(
-            PublicContentCacheService::CATEGORIES_KEY,
-            3600,
-            fn (): array => Category::query()
-                ->orderBy('sort_order')
-                ->get(['id', 'name', 'slug', 'image_path'])
-                ->toArray(),
-        );
-
-        $ttl = $this->cacheService->resolveScheduleAwareTtl(3600);
-
-        $dailyJokes = Cache::remember(
-            PublicContentCacheService::DAILY_JOKES_KEY,
-            $ttl,
-            fn (): array => [
-                'featured' => StaticJoke::query()
-                    ->with('category:id,name,slug')
-                    ->published()
-                    ->dailyFeatured()
-                    ->where('access_level', AccessLevel::Public)
-                    ->orderByDesc('published_at')
-                    ->limit(3)
-                    ->get(['id', 'category_id', 'slug', 'content', 'likes_count', 'published_at'])
-                    ->toArray(),
-                'favorites' => StaticJoke::query()
-                    ->with('category:id,name,slug')
-                    ->published()
-                    ->where('access_level', AccessLevel::Public)
-                    ->orderByDesc('likes_count')
-                    ->orderByDesc('published_at')
-                    ->limit(6)
-                    ->get(['id', 'category_id', 'slug', 'content', 'likes_count', 'published_at'])
-                    ->toArray(),
-            ],
-        );
+        $categories = $this->cacheService->getCategories();
+        $dailyJokes = $this->cacheService->getDailyAndFavoriteJokes();
+        $quizzes = $this->cacheService->getPublishedQuizzes(publicOnly: true);
 
         return response()->json([
             'categories' => $categories,
             'daily_jokes' => $dailyJokes['featured'],
             'favorite_jokes' => $dailyJokes['favorites'],
+            'quizzes' => array_map(static fn (array $q): array => [
+                'id' => $q['id'],
+                'slug' => $q['slug'],
+                'title' => $q['title'],
+                'description' => $q['description'],
+                'quiz_type' => $q['quiz_type'],
+                'access_level' => $q['access_level'],
+                'questions_count' => $q['questions_count'],
+            ], $quizzes),
+        ]);
+    }
+
+    public function quiz(string $slug, Request $request): JsonResponse
+    {
+        $quiz = $this->cacheService->getQuizDetailBySlug($slug);
+        if (! $quiz) {
+            return response()->json([
+                'message' => 'Kuis tidak ditemukan.',
+            ], 404);
+        }
+
+        if (($quiz['is_token_active'] ?? false) && $this->tokenSessionService->resolveActiveToken($request) === null) {
+            return response()->json([
+                'message' => 'Kuis ini khusus untuk pemilik token aktif (tidak memotong kuota AI).',
+                'code' => 'token_required',
+            ], 401);
+        }
+
+        return response()->json([
+            'quiz' => [
+                'id' => $quiz['id'],
+                'slug' => $quiz['slug'],
+                'title' => $quiz['title'],
+                'description' => $quiz['description'],
+                'quiz_type' => $quiz['quiz_type'],
+                'access_level' => $quiz['access_level'],
+                'results_json' => $quiz['results_json'],
+                'questions' => $quiz['questions'],
+            ],
         ]);
     }
 }

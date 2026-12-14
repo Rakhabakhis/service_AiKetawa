@@ -17,9 +17,9 @@ class OpenAiProvider implements AiProviderInterface
 
     public function generateJoke(string $systemPrompt, string $userPrompt, array $options = []): AiJokeResult
     {
-        $apiKey = (string) config('aiketawa.ai.providers.openai.api_key');
-        $model = (string) config('aiketawa.ai.providers.openai.model', 'gpt-4o-mini');
-        $baseUrl = rtrim((string) config('aiketawa.ai.providers.openai.base_url', 'https://api.openai.com/v1'), '/');
+        $apiKey = (string) ($options['api_key'] ?? config('aiketawa.ai.providers.openai.api_key'));
+        $model = (string) ($options['model'] ?? config('aiketawa.ai.providers.openai.model', 'gpt-4o-mini'));
+        $baseUrl = rtrim((string) ($options['base_url'] ?? config('aiketawa.ai.providers.openai.base_url', 'https://api.openai.com/v1')), '/');
         $timeout = (int) config('aiketawa.ai.timeout_seconds', 15);
 
         if ($apiKey === '') {
@@ -51,13 +51,14 @@ class OpenAiProvider implements AiProviderInterface
 
             if (! $response->successful()) {
                 $status = $response->status();
+                $providerMsg = mb_substr((string) data_get($response->json(), 'error.message', 'OpenAI-compatible request failed.'), 0, 200);
 
                 return new AiJokeResult(
                     success: false,
                     provider: $this->name(),
                     latencyMs: $latencyMs,
                     errorCode: $status === 429 ? 'rate_limited' : "http_{$status}",
-                    errorMessage: 'OpenAI request failed.',
+                    errorMessage: $providerMsg,
                 );
             }
 
@@ -94,6 +95,40 @@ class OpenAiProvider implements AiProviderInterface
                 errorCode: 'exception',
                 errorMessage: $e->getMessage(),
             );
+        }
+    }
+
+    public function listModels(string $apiKey, ?string $baseUrl = null): array
+    {
+        $resolvedBaseUrl = rtrim((string) ($baseUrl ?: config('aiketawa.ai.providers.openai.base_url', 'https://api.openai.com/v1')), '/');
+        if ($apiKey === '') {
+            return ['success' => false, 'models' => [], 'error_message' => 'API Key kosong.'];
+        }
+
+        try {
+            $response = Http::timeout(10)
+                ->acceptJson()
+                ->withToken($apiKey)
+                ->get("{$resolvedBaseUrl}/models");
+
+            if (! $response->successful()) {
+                $msg = mb_substr((string) data_get($response->json(), 'error.message', "HTTP {$response->status()}"), 0, 200);
+
+                return ['success' => false, 'models' => [], 'error_message' => $msg];
+            }
+
+            $models = collect($response->json('data', []))
+                ->pluck('id')
+                ->filter(static fn (mixed $id): bool => is_string($id) && trim($id) !== '')
+                ->map(static fn (string $id): string => trim($id))
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            return ['success' => true, 'models' => $models];
+        } catch (Throwable $e) {
+            return ['success' => false, 'models' => [], 'error_message' => mb_substr($e->getMessage(), 0, 200)];
         }
     }
 }

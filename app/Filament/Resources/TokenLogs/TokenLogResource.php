@@ -21,7 +21,7 @@ class TokenLogResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentList;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Token & Monitoring';
+    protected static string|UnitEnum|null $navigationGroup = 'OPERASIONAL';
 
     protected static ?string $navigationLabel = 'Log Aktivitas AI';
 

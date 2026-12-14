@@ -2,6 +2,22 @@ import Alpine from 'alpinejs';
 
 window.Alpine = Alpine;
 
+window.trackAiKetawaEvent = function trackAiKetawaEvent(eventName, props = {}) {
+    try {
+        if (typeof window.plausible === 'function') {
+            window.plausible(eventName, { props });
+        }
+        if (window.umami && typeof window.umami.track === 'function') {
+            window.umami.track(eventName, props);
+        }
+        if (typeof window.gtag === 'function') {
+            window.gtag('event', eventName, props);
+        }
+    } catch {
+        // Never break UX if third-party analytics is blocked
+    }
+};
+
 // Fallback for browsers without native <dialog closedby="any"> support (e.g. Safari)
 function attachDialogLightDismissFallback() {
     if ('closedBy' in HTMLDialogElement.prototype) {
@@ -53,10 +69,14 @@ document.addEventListener('alpine:init', () => {
 
         init() {
             attachDialogLightDismissFallback();
+            if (window.location.pathname === '/') {
+                window.trackAiKetawaEvent('home_visit');
+            }
         },
 
         openTokenModal() {
             this.tokenError = null;
+            window.trackAiKetawaEvent('token_modal_opened');
             this.$refs.tokenDialog?.showModal();
         },
 
@@ -119,6 +139,7 @@ document.addEventListener('alpine:init', () => {
                 this.token = data.token;
                 this.tokenInput = '';
                 this.turnstileRequired = false;
+                window.trackAiKetawaEvent('token_verified');
 
                 if (redirectTo) {
                     window.location.href = redirectTo;
@@ -157,6 +178,7 @@ document.addEventListener('alpine:init', () => {
 
         async submitAiJoke() {
             this.aiError = null;
+            window.trackAiKetawaEvent('ai_joke_clicked', { mood: this.selectedMood });
 
             if (!this.token) {
                 this.openTokenModal();
@@ -200,6 +222,8 @@ document.addEventListener('alpine:init', () => {
                 }
 
                 this.jokeResult = data.joke;
+                window.trackAiKetawaEvent('ai_joke_generated', { mood: this.selectedMood });
+
                 if (data.quota && this.token) {
                     this.token = {
                         ...this.token,
@@ -219,6 +243,138 @@ document.addEventListener('alpine:init', () => {
         whatsappShareUrl(text) {
             const payload = `${text}\n\nBikin jokes kamu juga di AI Ketawa: ${window.location.origin}`;
             return `https://wa.me/?text=${encodeURIComponent(payload)}`;
+        },
+    }));
+
+    Alpine.data('jokeLikeButton', (jokeId, initialCount = 0) => ({
+        count: initialCount,
+        liked: false,
+        loading: false,
+
+        async toggleLike() {
+            if (this.loading || this.liked) {
+                return;
+            }
+
+            this.loading = true;
+            try {
+                const res = await fetch(`/api/jokes/${jokeId}/like`, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    credentials: 'same-origin',
+                });
+                if (!res.ok) {
+                    return;
+                }
+                const data = await res.json();
+                this.count = data.likes_count ?? this.count;
+                this.liked = true;
+            } finally {
+                this.loading = false;
+            }
+        },
+    }));
+
+    Alpine.data('quizPlayer', (quiz) => ({
+        quiz,
+        currentIndex: 0,
+        answers: [],
+        finished: false,
+        finalResult: null,
+        scoreText: null,
+
+        get currentQuestion() {
+            return this.quiz.questions[this.currentIndex] ?? null;
+        },
+
+        get progressPercent() {
+            const total = this.quiz.questions.length;
+            if (!total) return 0;
+            return Math.round(((this.currentIndex + 1) / total) * 100);
+        },
+
+        selectOption(option) {
+            this.answers[this.currentIndex] = option;
+
+            if (this.currentIndex < this.quiz.questions.length - 1) {
+                this.currentIndex += 1;
+                return;
+            }
+
+            this.finishQuiz();
+        },
+
+        finishQuiz() {
+            this.finished = true;
+            const results = Array.isArray(this.quiz.results_json) ? this.quiz.results_json : [];
+
+            if (this.quiz.is_personality) {
+                const tally = {};
+                for (const opt of this.answers) {
+                    const key = opt?.result_key;
+                    if (!key) continue;
+                    const weight = Number(opt?.weight ?? 1);
+                    tally[key] = (tally[key] ?? 0) + (Number.isNaN(weight) ? 1 : weight);
+                }
+
+                let topKey = null;
+                let topScore = -Infinity;
+                for (const [key, score] of Object.entries(tally)) {
+                    if (score > topScore) {
+                        topScore = score;
+                        topKey = key;
+                    }
+                }
+
+                this.finalResult = results.find((item) => item.key === topKey) ?? results[0] ?? {
+                    key: topKey ?? 'unik',
+                    title: 'Selera Humormu Unik!',
+                    description: 'Kombinasi jawabanmu bikin AI kami ikutan mikir.',
+                    punchline: 'Coba lempar topikmu sendiri ke Tanya AI!',
+                };
+            } else {
+                const total = this.quiz.questions.length;
+                const score = this.answers.filter((opt) => Boolean(opt?.is_correct)).length;
+                this.scoreText = `${score}/${total}`;
+
+                this.finalResult = results.find((item) => {
+                    const min = Number(item.min_score ?? 0);
+                    const max = Number(item.max_score ?? total);
+                    return score >= min && score <= max;
+                }) ?? {
+                    title: `Skor Kamu ${score}/${total}`,
+                    description: 'Terima kasih sudah bermain kuis di AI Ketawa!',
+                    punchline: 'Masih kurang receh? Lanjut ke Tanya AI yuk.',
+                };
+            }
+
+            window.trackAiKetawaEvent('quiz_completed', {
+                quiz_slug: this.quiz.slug,
+                quiz_type: this.quiz.quiz_type,
+            });
+        },
+
+        restart() {
+            this.currentIndex = 0;
+            this.answers = [];
+            this.finished = false;
+            this.finalResult = null;
+            this.scoreText = null;
+        },
+
+        shareUrl() {
+            const base = `${window.location.origin}/kuis/${this.quiz.slug}`;
+            if (this.quiz.is_personality && this.finalResult?.key) {
+                return `${base}?hasil=${encodeURIComponent(this.finalResult.key)}`;
+            }
+            return base;
+        },
+
+        whatsappShareUrl() {
+            const title = this.finalResult?.title ?? this.quiz.title;
+            const extra = this.scoreText ? ` (Skor: ${this.scoreText})` : '';
+            const text = `Aku baru main "${this.quiz.title}" dan hasilnya: ${title}${extra}!\n\nCoba juga di AI Ketawa: ${this.shareUrl()}`;
+            return `https://wa.me/?text=${encodeURIComponent(text)}`;
         },
     }));
 });

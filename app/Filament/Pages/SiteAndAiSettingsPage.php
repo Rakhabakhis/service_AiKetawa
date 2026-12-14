@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Models\SiteSetting;
 use App\Services\Content\SiteSettingService;
 use BackedEnum;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -21,9 +22,9 @@ class SiteAndAiSettingsPage extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Pengaturan Sistem';
+    protected static string|UnitEnum|null $navigationGroup = 'SISTEM';
 
-    protected static ?string $navigationLabel = 'Site & AI Config';
+    protected static ?string $navigationLabel = 'Pengaturan Sistem & AI';
 
     protected static ?string $title = 'Pengaturan Sistem & AI';
 
@@ -36,6 +37,7 @@ class SiteAndAiSettingsPage extends Page
 
         $this->form->fill([
             'global_access_mode' => $settingService->getGlobalAccessMode(),
+            'hero_image_path' => $settingService->get('hero_image_path'),
             'ai_primary_provider' => $settingService->get('ai_primary_provider', 'gemini'),
             'ai_fallback_provider' => $settingService->get('ai_fallback_provider', 'openai'),
             'ai_max_tokens' => $settingService->get('ai_max_tokens', '320'),
@@ -53,7 +55,8 @@ class SiteAndAiSettingsPage extends Page
     {
         return $schema
             ->components([
-                Section::make('Mode Akses Platform')
+                Section::make('Mode Akses & Tampilan Beranda')
+                    ->columns(2)
                     ->schema([
                         Select::make('global_access_mode')
                             ->label('Mode Akses Global')
@@ -62,6 +65,13 @@ class SiteAndAiSettingsPage extends Page
                                 'full_token_gated' => 'Full Token-Gated (Wajib Token di Awal)',
                             ])
                             ->required(),
+                        FileUpload::make('hero_image_path')
+                            ->label('Gambar Latar Hero Beranda (Lokal, Non-CDN)')
+                            ->disk('public')
+                            ->directory('hero')
+                            ->image()
+                            ->maxSize(2048)
+                            ->helperText('Kosongkan untuk memakai gambar bawaan lokal (/images/hero-ketawa.jpg).'),
                     ]),
                 Section::make('Konfigurasi AI & Guardrail')
                     ->columns(2)
@@ -70,13 +80,13 @@ class SiteAndAiSettingsPage extends Page
                             ->label('Provider AI Utama')
                             ->options([
                                 'gemini' => 'Google Gemini',
-                                'openai' => 'OpenAI',
+                                'openai' => 'OpenAI / Compatible (GPT, TokenHarbor, dll.)',
                             ])
                             ->required(),
                         Select::make('ai_fallback_provider')
                             ->label('Provider AI Cadangan (Fallback)')
                             ->options([
-                                'openai' => 'OpenAI',
+                                'openai' => 'OpenAI / Compatible (GPT, TokenHarbor, dll.)',
                                 'gemini' => 'Google Gemini',
                             ])
                             ->required(),
@@ -133,6 +143,7 @@ class SiteAndAiSettingsPage extends Page
 
         $pairs = [
             'global_access_mode' => (string) $state['global_access_mode'],
+            'hero_image_path' => filled($state['hero_image_path'] ?? null) ? (string) $state['hero_image_path'] : null,
             'ai_primary_provider' => (string) $state['ai_primary_provider'],
             'ai_fallback_provider' => (string) $state['ai_fallback_provider'],
             'ai_max_tokens' => (string) $state['ai_max_tokens'],

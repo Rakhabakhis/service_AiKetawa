@@ -2,8 +2,10 @@
 
 use App\Http\Middleware\EnsureActiveToken;
 use App\Http\Middleware\EnsureGlobalAccessMode;
+use App\Http\Middleware\PreventEdgeHtmlCaching;
 use App\Http\Middleware\ResolveCloudflareIp;
 use App\Http\Middleware\VerifyTurnstile;
+use App\Http\Middleware\VerifyWebhookSignature;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Application;
@@ -21,6 +23,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(ResolveCloudflareIp::class);
 
+        $middleware->web(append: [
+            PreventEdgeHtmlCaching::class,
+        ]);
+
         // Allow encrypted HttpOnly token cookies on first-party /api/* endpoints.
         $middleware->api(prepend: [
             EncryptCookies::class,
@@ -31,6 +37,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'global.access' => EnsureGlobalAccessMode::class,
             'token.active' => EnsureActiveToken::class,
             'turnstile.token' => VerifyTurnstile::class,
+            'webhook.signed' => VerifyWebhookSignature::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -1,12 +1,22 @@
 <?php
 
+use App\Http\Controllers\Web\JokePageController;
 use App\Http\Controllers\Web\LandingController;
+use App\Http\Controllers\Web\QuizPageController;
 use App\Http\Controllers\Web\TokenGateController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [LandingController::class, 'index'])
     ->middleware(['global.access'])
     ->name('home');
+
+Route::get('/jokes/{slug}', [JokePageController::class, 'show'])
+    ->middleware(['global.access'])
+    ->name('jokes.show');
+
+Route::get('/kuis/{slug}', [QuizPageController::class, 'play'])
+    ->middleware(['global.access'])
+    ->name('quizzes.play');
 
 Route::get('/faq', [LandingController::class, 'faq'])->name('faq');
 Route::get('/token-gate', [TokenGateController::class, 'show'])->name('token.gate');
