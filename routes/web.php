@@ -1,0 +1,20 @@
+<?php
+
+use App\Http\Controllers\Web\LandingController;
+use App\Http\Controllers\Web\TokenGateController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', [LandingController::class, 'index'])
+    ->middleware(['global.access'])
+    ->name('home');
+
+Route::get('/faq', [LandingController::class, 'faq'])->name('faq');
+Route::get('/token-gate', [TokenGateController::class, 'show'])->name('token.gate');
+
+// Trap standard admin routes and return 404 unless ADMIN_PATH explicitly uses them.
+foreach (['admin', 'dashboard', 'cms', 'wp-admin', 'wp-login.php'] as $trapPath) {
+    if (config('aiketawa.admin_path') !== $trapPath) {
+        Route::any("/{$trapPath}/{any?}", fn () => abort(404))
+            ->where('any', '.*');
+    }
+}

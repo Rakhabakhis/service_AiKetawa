@@ -1,0 +1,78 @@
+<?php
+
+return [
+    /*
+    |--------------------------------------------------------------------------
+    | Admin Panel & Security Isolation
+    |--------------------------------------------------------------------------
+    */
+    'admin_path' => trim((string) env('ADMIN_PATH', 'panel-ops-9x7k2'), '/'),
+    'admin_domain' => env('ADMIN_DOMAIN'),
+    'admin_mfa_required' => (bool) env('ADMIN_MFA_REQUIRED', true),
+    'trusted_proxies' => env('TRUSTED_PROXIES', '127.0.0.1'),
+
+    'cloudflare' => [
+        'access_enabled' => (bool) env('CLOUDFLARE_ACCESS_ENABLED', false),
+        'access_team_domain' => env('CLOUDFLARE_ACCESS_TEAM_DOMAIN'),
+        'access_aud' => env('CLOUDFLARE_ACCESS_AUD'),
+        'turnstile_enabled' => (bool) env('TURNSTILE_ENABLED', false),
+        'turnstile_site_key' => env('TURNSTILE_SITE_KEY'),
+        'turnstile_secret_key' => env('TURNSTILE_SECRET_KEY'),
+        'turnstile_failure_threshold' => (int) env('TURNSTILE_FAILURE_THRESHOLD', 3),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Token & Quota Defaults
+    |--------------------------------------------------------------------------
+    */
+    'token' => [
+        'default_max_uses' => (int) env('TOKEN_DEFAULT_MAX_USES', 3),
+        'code_length' => (int) env('TOKEN_CODE_LENGTH', 10),
+        'alphabet' => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
+        'lock_ttl_seconds' => (int) env('TOKEN_LOCK_TTL_SECONDS', 40),
+        'cookie_name' => env('TOKEN_COOKIE_NAME', 'aiketawa_token'),
+        'cookie_ttl_minutes' => (int) env('TOKEN_COOKIE_TTL_MINUTES', 60 * 24 * 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | AI Engine & Guardrails
+    |--------------------------------------------------------------------------
+    */
+    'ai' => [
+        'primary_provider' => env('AI_PRIMARY_PROVIDER', 'gemini'),
+        'fallback_provider' => env('AI_FALLBACK_PROVIDER', 'openai'),
+        'timeout_seconds' => (int) env('AI_TIMEOUT_SECONDS', 15),
+        'prompt_max_length' => (int) env('AI_PROMPT_MAX_LENGTH', 300),
+        'default_max_tokens' => (int) env('AI_DEFAULT_MAX_TOKENS', 320),
+        'default_temperature' => (float) env('AI_DEFAULT_TEMPERATURE', 0.85),
+        'providers' => [
+            'gemini' => [
+                'api_key' => env('GEMINI_API_KEY'),
+                'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+                'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
+            ],
+            'openai' => [
+                'api_key' => env('OPENAI_API_KEY'),
+                'model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
+                'base_url' => env('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
+            ],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Webhook & Log Retention
+    |--------------------------------------------------------------------------
+    */
+    'webhook' => [
+        'secret' => env('WEBHOOK_SECRET'),
+        'timestamp_tolerance_seconds' => (int) env('WEBHOOK_TIMESTAMP_TOLERANCE', 300),
+    ],
+
+    'retention' => [
+        'log_ip_anonymize_days' => (int) env('LOG_IP_ANONYMIZE_DAYS', 14),
+        'log_prune_days' => (int) env('LOG_PRUNE_DAYS', 90),
+    ],
+];
