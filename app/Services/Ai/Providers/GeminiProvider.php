@@ -41,6 +41,16 @@ class GeminiProvider implements AiProviderInterface
             $generationConfig['thinkingConfig'] = ['thinkingBudget' => 0];
         }
 
+        $strictSafety = (bool) ($options['strict_safety'] ?? false);
+        $threshold = $strictSafety ? 'BLOCK_LOW_AND_ABOVE' : 'BLOCK_MEDIUM_AND_ABOVE';
+
+        $safetySettings = [
+            ['category' => 'HARM_CATEGORY_HATE_SPEECH', 'threshold' => $threshold],
+            ['category' => 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'threshold' => $threshold],
+            ['category' => 'HARM_CATEGORY_HARASSMENT', 'threshold' => $threshold],
+            ['category' => 'HARM_CATEGORY_DANGEROUS_CONTENT', 'threshold' => $threshold],
+        ];
+
         $startedAt = hrtime(true);
 
         try {
@@ -59,6 +69,7 @@ class GeminiProvider implements AiProviderInterface
                             'parts' => [['text' => $userPrompt]],
                         ],
                     ],
+                    'safetySettings' => $safetySettings,
                     'generationConfig' => $generationConfig,
                 ]);
 
@@ -77,7 +88,21 @@ class GeminiProvider implements AiProviderInterface
                 );
             }
 
-            $text = trim((string) data_get($response->json(), 'candidates.0.content.parts.0.text', ''));
+            $payload = $response->json();
+            $finishReason = strtoupper((string) data_get($payload, 'candidates.0.finishReason', ''));
+            $blockReason = strtoupper((string) data_get($payload, 'promptFeedback.blockReason', ''));
+
+            if ($finishReason === 'SAFETY' || $blockReason !== '') {
+                return new AiJokeResult(
+                    success: false,
+                    provider: $this->name(),
+                    latencyMs: $latencyMs,
+                    errorCode: 'safety_blocked',
+                    errorMessage: 'Konten diblokir oleh safety filter Gemini.',
+                );
+            }
+
+            $text = trim((string) data_get($payload, 'candidates.0.content.parts.0.text', ''));
             if ($text === '') {
                 return new AiJokeResult(
                     success: false,

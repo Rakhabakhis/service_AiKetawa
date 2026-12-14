@@ -11,6 +11,9 @@ class SiteSettingSeeder extends Seeder
     {
         $defaults = [
             'global_access_mode' => 'open_landing',
+            'auto_daily_jokes_enabled' => '1',
+            'auto_daily_jokes_publish_mode' => 'auto_publish',
+            'auto_daily_jokes_featured_mode' => 'rotate_one',
             'ai_primary_provider' => 'gemini',
             'ai_fallback_provider' => 'openai',
             'ai_max_tokens' => '320',

@@ -7,6 +7,44 @@
     $favoriteList = is_array($favoriteJokes ?? null) ? array_values($favoriteJokes) : [];
     $quizList = is_array($quizzes ?? null) ? array_values($quizzes) : [];
     $categoryList = is_array($categories ?? null) ? array_values($categories) : [];
+    $rawCategoryFeed = is_array($categoryJokesFeed ?? null) ? $categoryJokesFeed : [];
+
+    $categoryFeedMap = [];
+    $defaultCategorySlug = '';
+    foreach ($categoryList as $catItem) {
+        $catId = (int) ($catItem['id'] ?? 0);
+        $catSlug = (string) ($catItem['slug'] ?? '');
+        $feedBucket = $rawCategoryFeed[$catId] ?? ['total' => 0, 'jokes' => []];
+        $mappedJokes = array_map(static function (array $item): array {
+            $detailUrl = route('jokes.show', ['slug' => $item['slug']]);
+            return [
+                'id' => (int) $item['id'],
+                'slug' => (string) $item['slug'],
+                'content' => (string) $item['content'],
+                'likes_count' => (int) ($item['likes_count'] ?? 0),
+                'liked' => false,
+                'detail_url' => $detailUrl,
+                'share_url' => 'https://wa.me/?text=' . urlencode($item['content'] . "\n\nBaca jokes lainnya di AI Ketawa: " . $detailUrl),
+            ];
+        }, is_array($feedBucket['jokes'] ?? null) ? $feedBucket['jokes'] : []);
+
+        $categoryFeedMap[$catSlug] = [
+            'id' => $catId,
+            'name' => (string) ($catItem['name'] ?? ''),
+            'slug' => $catSlug,
+            'total' => (int) ($feedBucket['total'] ?? count($mappedJokes)),
+            'total_likes' => (int) ($feedBucket['total_likes'] ?? 0),
+            'url' => route('jokes.category', ['slug' => $catSlug]),
+            'jokes' => $mappedJokes,
+        ];
+
+        if ($defaultCategorySlug === '' && count($mappedJokes) > 0) {
+            $defaultCategorySlug = $catSlug;
+        }
+    }
+    if ($defaultCategorySlug === '' && ! empty($categoryList)) {
+        $defaultCategorySlug = (string) ($categoryList[0]['slug'] ?? '');
+    }
 
     $featuredJoke = $dailyList[0] ?? null;
     $extraDailyJokes = count($dailyList) > 1 ? array_slice($dailyList, 1) : [];
@@ -39,25 +77,31 @@
     >
         {{-- Local Hero Background Image (Non-CDN) --}}
         <img
-            src="{{ $heroImageUrl ?? asset('images/hero-ketawa.jpg') }}"
+            src="{{ $heroConfig['image_url'] ?? asset('images/hero-ketawa.jpg') }}"
             alt="Latar belakang AI Ketawa"
-            class="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover opacity-35 select-none"
+            fetchpriority="high"
+            decoding="async"
+            class="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover select-none"
+            style="opacity: {{ $heroConfig['image_opacity'] ?? '0.35' }};"
         >
-        <div class="pointer-events-none absolute inset-0 z-0 bg-gradient-to-br from-[#00236f]/75 via-[#1e3a8a]/65 to-[#00236f]/85"></div>
+        <div
+            class="pointer-events-none absolute inset-0 z-0"
+            style="background: linear-gradient(135deg, rgba(0, 35, 111, {{ $heroConfig['overlay_start'] ?? '0.75' }}) 0%, rgba(30, 58, 138, {{ $heroConfig['overlay_mid'] ?? '0.65' }}) 50%, rgba(0, 35, 111, {{ $heroConfig['overlay_end'] ?? '0.83' }}) 100%);"
+        ></div>
 
         <div class="relative z-10 mx-auto max-w-6xl grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
             <div class="lg:col-span-8">
                 <h1 class="font-display text-[28px] leading-[36px] font-bold tracking-tight text-on-primary mb-2 md:text-4xl md:leading-[44px]">
-                    Lagi Butuh Hiburan? Yuk, Ketawa Bareng AI!
+                    {{ $heroConfig['title'] ?? 'Lagi Butuh Hiburan? Yuk, Ketawa Bareng AI!' }}
                 </h1>
                 <p class="text-sm leading-relaxed text-primary-fixed mb-5 md:text-base max-w-2xl">
-                    AI Ketawa siap menemani hari-harimu dengan jokes lucu, konten kocak, dan hiburan yang bikin senyum setiap saat.
+                    {{ $heroConfig['subtitle'] ?? 'AI Ketawa siap menemani hari-harimu dengan jokes lucu, konten kocak, dan hiburan yang bikin senyum setiap saat.' }}
                 </p>
 
                 {{-- Interactive Tanya AI Prompt Bar --}}
                 <form @submit.prevent="submitAiJoke()" class="mb-4">
                     <div class="flex items-center gap-2 rounded-full bg-surface-container-lowest p-1.5 pl-4 shadow-md ring-1 ring-white/20">
-                        <label for="ai-prompt-input" class="sr-only">Mau jokes tentang apa hari ini?</label>
+                        <label for="ai-prompt-input" class="sr-only">{{ $heroConfig['placeholder'] ?? 'Mau jokes tentang apa hari ini?' }}</label>
                         <input
                             id="ai-prompt-input"
                             name="prompt"
@@ -65,7 +109,7 @@
                             x-model="prompt"
                             :maxlength="promptMaxLength"
                             required
-                            placeholder="Mau jokes tentang apa hari ini?"
+                            placeholder="{{ $heroConfig['placeholder'] ?? 'Mau jokes tentang apa hari ini?' }}"
                             class="min-h-10 flex-1 border-0 bg-transparent p-0 text-sm text-on-surface placeholder:text-outline focus:ring-0 focus:outline-none md:text-base"
                         >
                         <button
@@ -274,32 +318,155 @@
             </div>
         @endif
 
-        {{-- Category Pastel Cards (Mobile horizontal scroll, Desktop 5-col grid) --}}
-        <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-5 md:overflow-visible">
-            @foreach ($categoryList as $idx => $cat)
-                @php
-                    $theme = $pastelCardThemes[$idx % count($pastelCardThemes)];
-                @endphp
-                <button
-                    type="button"
-                    @click="selectedMood = @js($cat['name']); document.getElementById('ai-prompt-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => document.getElementById('ai-prompt-input')?.focus(), 250);"
-                    class="w-40 shrink-0 cursor-pointer rounded-xl p-4 text-left flex flex-col justify-between transition hover:-translate-y-0.5 active:scale-95 md:w-auto {{ $theme['card'] }}"
-                >
-                    <div class="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-surface-container-lowest shadow-2xs">
-                        @if (!empty($cat['image_path']))
-                            <img src="{{ asset('storage/' . $cat['image_path']) }}" alt="{{ $cat['name'] }}" class="h-6 w-6 rounded object-cover">
-                        @else
-                            <svg class="h-5 w-5 {{ $theme['icon_color'] }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                <circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M8.5 14.5c.8 1.5 2.1 2.2 3.5 2.2s2.7-.7 3.5-2.2"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/>
-                            </svg>
-                        @endif
+        {{-- Category Pastel Cards + Inline Interactive Category Jokes Feed --}}
+        <div
+            x-data="{
+                activeCatSlug: @js($defaultCategorySlug),
+                categoryFeed: @js($categoryFeedMap),
+                get activeCategory() {
+                    return this.categoryFeed[this.activeCatSlug] || null;
+                },
+                async toggleFeedLike(item) {
+                    if (!item || item._liking) return;
+                    item._liking = true;
+                    try {
+                        const csrf = document.querySelector('meta[name=csrf-token]')?.content || '';
+                        const res = await fetch('/api/jokes/' + item.id + '/like', {
+                            method: 'POST',
+                            headers: {
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': csrf
+                            },
+                            credentials: 'same-origin'
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            item.likes_count = Number(data.likes_count ?? item.likes_count);
+                            item.liked = true;
+                        }
+                    } catch (_) {
+                    } finally {
+                        item._liking = false;
+                    }
+                }
+            }"
+        >
+            {{-- Category Pastel Cards (Mobile horizontal scroll, Desktop 5-col grid) --}}
+            <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-5 md:overflow-visible">
+                @foreach ($categoryList as $idx => $cat)
+                    @php
+                        $theme = $pastelCardThemes[$idx % count($pastelCardThemes)];
+                        $catSlug = (string) ($cat['slug'] ?? '');
+                        $catData = $categoryFeedMap[$catSlug] ?? ['total' => 0, 'jokes' => []];
+                        $catTotal = (int) ($catData['total'] ?? 0);
+                        $latestSnippet = $catData['jokes'][0]['content'] ?? null;
+                    @endphp
+                    <button
+                        type="button"
+                        @click="activeCatSlug = @js($catSlug)"
+                        :aria-pressed="activeCatSlug === @js($catSlug)"
+                        :class="activeCatSlug === @js($catSlug) ? 'ring-2 ring-primary shadow-sm' : 'opacity-95 hover:opacity-100'"
+                        class="w-40 shrink-0 cursor-pointer rounded-xl p-4 text-left flex flex-col justify-between transition hover:-translate-y-0.5 active:scale-95 md:w-auto {{ $theme['card'] }}"
+                    >
+                        <div class="mb-2.5 flex items-center justify-between gap-2">
+                            <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-container-lowest shadow-2xs">
+                                @if (!empty($cat['image_path']))
+                                    <img src="{{ asset('storage/' . $cat['image_path']) }}" alt="{{ $cat['name'] }}" class="h-6 w-6 rounded object-cover">
+                                @else
+                                    <svg class="h-5 w-5 {{ $theme['icon_color'] }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M8.5 14.5c.8 1.5 2.1 2.2 3.5 2.2s2.7-.7 3.5-2.2"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/>
+                                    </svg>
+                                @endif
+                            </div>
+                            @if ($catTotal > 0)
+                                <span class="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums">{{ $catTotal }}</span>
+                            @endif
+                        </div>
+                        <div>
+                            <h3 class="font-display text-sm font-bold text-on-surface mb-0.5">Jokes {{ $cat['name'] }}</h3>
+                            @if ($latestSnippet)
+                                <p class="text-[11px] leading-snug text-on-surface-variant line-clamp-2">{{ \Illuminate\Support\Str::limit($latestSnippet, 48) }}</p>
+                            @else
+                                <p class="text-xs text-on-surface-variant">{{ $theme['sub'] }}</p>
+                            @endif
+                        </div>
+                    </button>
+                @endforeach
+            </div>
+
+            {{-- Panel Daftar Jokes Per Kategori (Zero-request instant switch via cached feed) --}}
+            <div x-show="activeCategory" class="mt-4 rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-4 shadow-xs sm:p-5">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-3">
+                    <div class="flex items-center gap-2">
+                        <h3 class="font-display text-base font-bold text-on-surface" x-text="activeCategory ? `Jokes ${activeCategory.name}` : 'Jokes Kategori'"></h3>
+                        <span
+                            x-show="activeCategory && activeCategory.total > 0"
+                            class="rounded-full bg-primary-fixed px-2.5 py-0.5 text-[11px] font-bold text-primary tabular-nums"
+                            x-text="activeCategory ? `${activeCategory.total} jokes` : ''"
+                        ></span>
                     </div>
-                    <div>
-                        <h3 class="font-display text-sm font-bold text-on-surface mb-0.5">Jokes {{ $cat['name'] }}</h3>
-                        <p class="text-xs text-on-surface-variant">{{ $theme['sub'] }}</p>
+
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button
+                            type="button"
+                            @click="if (activeCategory) { selectedMood = activeCategory.name; document.getElementById('ai-prompt-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => document.getElementById('ai-prompt-input')?.focus(), 250); }"
+                            class="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-secondary-fixed px-2.5 py-1 text-[11px] font-bold text-on-secondary-fixed transition hover:brightness-95"
+                        >
+                            <span>✨ Tanya AI Topik Ini</span>
+                        </button>
+                        <a
+                            :href="activeCategory ? activeCategory.url : '#favorit'"
+                            class="inline-flex items-center gap-0.5 text-xs font-bold text-primary hover:underline"
+                        >
+                            <span>Lihat semua</span>
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
+                        </a>
                     </div>
-                </button>
-            @endforeach
+                </div>
+
+                <template x-if="activeCategory && activeCategory.jokes.length > 0">
+                    <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <template x-for="item in activeCategory.jokes" :key="item.slug">
+                            <article class="flex flex-col justify-between rounded-xl border border-outline-variant/35 bg-surface-container-low/55 p-4 transition hover:border-primary/35">
+                                <p class="whitespace-pre-line text-sm font-medium leading-relaxed text-on-surface" x-text="'\u201C' + item.content + '\u201D'"></p>
+
+                                <div class="mt-3 flex items-center justify-between border-t border-outline-variant/25 pt-2.5">
+                                    <button
+                                        type="button"
+                                        @click="toggleFeedLike(item)"
+                                        :aria-pressed="item.liked"
+                                        class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold transition"
+                                        :class="item.liked ? 'bg-secondary-fixed text-on-secondary-fixed' : 'text-on-surface-variant hover:bg-white'"
+                                    >
+                                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3Zm3 11h6.5a2 2 0 0 0 1.94-1.52l1.2-5A2 2 0 0 0 17.7 12H13V6.5a2.5 2.5 0 0 0-2.5-2.5L7 10v11Z"/>
+                                        </svg>
+                                        <span class="tabular-nums" x-text="`${item.likes_count} suka`"></span>
+                                    </button>
+
+                                    <div class="flex items-center gap-2">
+                                        <a :href="item.detail_url" class="px-2 py-1 text-xs font-semibold text-on-surface-variant hover:text-primary">Detail</a>
+                                        <a
+                                            :href="item.share_url"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="inline-flex min-h-8 items-center rounded-lg bg-primary-fixed px-2.5 py-1 text-xs font-bold text-primary transition hover:brightness-95"
+                                        >
+                                            Bagikan
+                                        </a>
+                                    </div>
+                                </div>
+                            </article>
+                        </template>
+                    </div>
+                </template>
+
+                <template x-if="activeCategory && activeCategory.jokes.length === 0">
+                    <div class="rounded-xl border border-dashed border-outline-variant/70 bg-surface-container-low/40 p-4 text-center text-xs text-on-surface-variant">
+                        Belum ada jokes terbit pada kategori <strong x-text="activeCategory.name"></strong>. Klik <strong>Tanya AI Topik Ini</strong> atau tunggu jadwal auto-generate harian!
+                    </div>
+                </template>
+            </div>
         </div>
     </section>
 
@@ -393,7 +560,7 @@
     <section class="mx-auto max-w-6xl px-4 py-6 sm:px-6" id="favorit">
         <div class="flex items-center justify-between mb-4">
             <h2 class="font-display text-xl font-bold text-on-surface">❤️ Konten Favorit Pengguna</h2>
-            <a href="#jokes-hari-ini" class="inline-flex items-center gap-0.5 text-xs font-bold text-primary hover:underline">
+            <a href="{{ route('jokes.favorites') }}" class="inline-flex items-center gap-0.5 text-xs font-bold text-primary hover:underline">
                 <span>Lihat semua</span>
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
             </a>
@@ -403,13 +570,18 @@
             @foreach ($categoryList as $idx => $cat)
                 @php
                     $theme = $pastelCardThemes[$idx % count($pastelCardThemes)];
+                    $catSlug = (string) ($cat['slug'] ?? '');
+                    $catTotal = (int) ($categoryFeedMap[$catSlug]['total'] ?? 0);
+                    $catLikes = (int) ($categoryFeedMap[$catSlug]['total_likes'] ?? 0);
+                    $catSub = $catTotal > 0
+                        ? number_format($catLikes, 0, ',', '.') . " suka • {$catTotal} jokes"
+                        : $theme['sub'];
                     $isLastWideOnMobile = $idx === 4 && count($categoryList) === 5;
                 @endphp
                 @if ($isLastWideOnMobile)
-                    <button
-                        type="button"
-                        @click="selectedMood = @js($cat['name']); document.getElementById('ai-prompt-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => document.getElementById('ai-prompt-input')?.focus(), 250);"
-                        class="col-span-2 md:col-span-1 cursor-pointer rounded-xl bg-surface-container p-3.5 text-left flex items-center justify-between md:flex-col md:items-start transition hover:-translate-y-0.5 active:scale-95"
+                    <a
+                        href="{{ route('jokes.category', ['slug' => $catSlug]) }}"
+                        class="col-span-2 md:col-span-1 rounded-xl bg-surface-container p-3.5 text-left flex items-center justify-between md:flex-col md:items-start transition hover:-translate-y-0.5 active:scale-95"
                     >
                         <div class="flex items-center gap-3 md:block">
                             <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-container-lowest md:mb-2">
@@ -419,23 +591,22 @@
                             </div>
                             <div>
                                 <h3 class="font-display text-sm font-bold text-on-surface">Jokes {{ $cat['name'] }}</h3>
-                                <p class="text-[11px] text-on-surface-variant">{{ $theme['sub'] }}</p>
+                                <p class="text-[11px] text-on-surface-variant">{{ $catSub }}</p>
                             </div>
                         </div>
                         <svg class="h-5 w-5 text-on-surface-variant md:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-                    </button>
+                    </a>
                 @else
-                    <button
-                        type="button"
-                        @click="selectedMood = @js($cat['name']); document.getElementById('ai-prompt-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => document.getElementById('ai-prompt-input')?.focus(), 250);"
-                        class="cursor-pointer rounded-xl p-3.5 text-left transition hover:-translate-y-0.5 active:scale-95 {{ $theme['card'] }}"
+                    <a
+                        href="{{ route('jokes.category', ['slug' => $catSlug]) }}"
+                        class="block rounded-xl p-3.5 text-left transition hover:-translate-y-0.5 active:scale-95 {{ $theme['card'] }}"
                     >
                         <svg class="mb-2 block h-5 w-5 {{ $theme['icon_color'] }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M8.5 14.5c.8 1.5 2.1 2.2 3.5 2.2s2.7-.7 3.5-2.2"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/>
                         </svg>
                         <h3 class="font-display text-sm font-bold text-on-surface">Jokes {{ $cat['name'] }}</h3>
-                        <p class="mt-1 text-[11px] text-on-surface-variant">{{ $theme['sub'] }}</p>
-                    </button>
+                        <p class="mt-1 text-[11px] text-on-surface-variant">{{ $catSub }}</p>
+                    </a>
                 @endif
             @endforeach
         </div>

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\SourceTrigger;
 use App\Enums\TokenStatus;
 use App\Exceptions\TokenUnavailableException;
+use App\Models\SiteSetting;
 use App\Services\Token\TokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -103,5 +104,35 @@ class TokenServiceConcurrencyTest extends TestCase
         $expiredToken = $service->generate(maxUses: 3, expiresAt: now()->subMinute());
         $synced = $service->findAndSyncExpiration($expiredToken->code);
         $this->assertSame(TokenStatus::Expired, $synced?->status);
+    }
+
+    public function test_dynamic_default_token_quota_applies_only_to_newly_generated_tokens(): void
+    {
+        $service = app(TokenService::class);
+
+        // Existing token stays immutable at 3 even when used 3/3 and default drops to 2
+        $legacyToken = $service->generate();
+        $this->assertSame(3, $legacyToken->max_uses);
+        $service->reserveQuota($legacyToken->code);
+        $service->reserveQuota($legacyToken->code);
+        $service->reserveQuota($legacyToken->code);
+
+        SiteSetting::query()->updateOrCreate(
+            ['key' => 'token_default_max_uses'],
+            ['value' => '2'],
+        );
+
+        $twoUseToken = $service->generate();
+        $this->assertSame(2, $twoUseToken->max_uses);
+        $this->assertSame(3, $legacyToken->fresh()->max_uses);
+        $this->assertSame(TokenStatus::Exhausted, $legacyToken->fresh()->status);
+
+        SiteSetting::query()->updateOrCreate(
+            ['key' => 'token_default_max_uses'],
+            ['value' => '10'],
+        );
+
+        $tenUseToken = $service->generate();
+        $this->assertSame(10, $tenUseToken->max_uses);
     }
 }

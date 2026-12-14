@@ -6,6 +6,7 @@ use App\Enums\SourceTrigger;
 use App\Enums\TokenStatus;
 use App\Exceptions\TokenUnavailableException;
 use App\Models\Token;
+use App\Services\Content\SiteSettingService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,10 @@ use RuntimeException;
  */
 class TokenService
 {
+    public function __construct(
+        private readonly ?SiteSettingService $settingService = null,
+    ) {}
+
     public function normalizeCode(string $rawCode): string
     {
         return strtoupper(preg_replace('/\s+/', '', trim($rawCode)) ?? '');
@@ -34,7 +39,7 @@ class TokenService
         ?string $referenceId = null,
         ?array $metadata = null,
     ): Token {
-        $resolvedMaxUses = $maxUses ?? (int) config('aiketawa.token.default_max_uses', 3);
+        $resolvedMaxUses = $maxUses ?? ($this->settingService ?? app(SiteSettingService::class))->getDefaultTokenMaxUses();
         if ($resolvedMaxUses < 1) {
             throw new InvalidArgumentException('max_uses must be at least 1.');
         }

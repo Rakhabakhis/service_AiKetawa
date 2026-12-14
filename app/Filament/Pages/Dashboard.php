@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Enums\SourceTrigger;
 use App\Models\TokenLog;
+use App\Services\Content\SiteSettingService;
 use App\Services\Token\TokenService;
 use Filament\Notifications\Notification;
 use Filament\Pages\Dashboard as BaseDashboard;
@@ -42,11 +43,11 @@ class Dashboard extends BaseDashboard
             ->exists();
     }
 
-    public function openGenerateModal(): void
+    public function openGenerateModal(SiteSettingService $settingService): void
     {
         $this->resetValidation();
         $this->newSourceTrigger = SourceTrigger::Manual->value;
-        $this->newMaxUses = (int) config('aiketawa.token.default_max_uses', 3);
+        $this->newMaxUses = $settingService->getDefaultTokenMaxUses();
         $this->newExpiresInDays = null;
         $this->showGenerateModal = true;
     }

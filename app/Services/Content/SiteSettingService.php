@@ -38,9 +38,42 @@ class SiteSettingService
         return $this->get('global_access_mode', 'open_landing') ?? 'open_landing';
     }
 
+    public function getDefaultTokenMaxUses(): int
+    {
+        $configured = $this->get('token_default_max_uses');
+        $fallback = (int) config('aiketawa.token.default_max_uses', 3);
+
+        $value = is_numeric($configured) ? (int) $configured : $fallback;
+
+        return max(1, min(100, $value));
+    }
+
     public function isFullTokenGated(): bool
     {
         return $this->getGlobalAccessMode() === 'full_token_gated';
+    }
+
+    public function isAutoDailyJokesEnabled(): bool
+    {
+        $raw = $this->get('auto_daily_jokes_enabled', '1');
+
+        return in_array(mb_strtolower((string) $raw), ['1', 'true', 'yes', 'on'], true);
+    }
+
+    public function getAutoDailyJokesPublishMode(): string
+    {
+        $mode = (string) $this->get('auto_daily_jokes_publish_mode', 'auto_publish');
+
+        return in_array($mode, ['auto_publish', 'draft_review'], true) ? $mode : 'auto_publish';
+    }
+
+    public function getAutoDailyJokesFeaturedMode(): string
+    {
+        $mode = (string) $this->get('auto_daily_jokes_featured_mode', 'rotate_one');
+
+        return in_array($mode, ['rotate_one', 'first_category', 'all_categories', 'none'], true)
+            ? $mode
+            : 'rotate_one';
     }
 
     public function getSystemPrompt(): string

@@ -22,18 +22,24 @@ class AiProviderManager
         private readonly AiKeyPoolService $keyPoolService,
     ) {}
 
-    public function generateJoke(string $userPrompt, ?string $category = null): AiJokeResult
+    /**
+     * @param  array{system_prompt?: string, strict_safety?: bool, max_tokens?: int, temperature?: float}  $extraOptions
+     */
+    public function generateJoke(string $userPrompt, ?string $category = null, array $extraOptions = []): AiJokeResult
     {
         $aiConfig = $this->settingService->getAiConfig();
-        $systemPrompt = $this->settingService->getSystemPrompt();
+        $systemPrompt = isset($extraOptions['system_prompt']) && trim((string) $extraOptions['system_prompt']) !== ''
+            ? (string) $extraOptions['system_prompt']
+            : $this->settingService->getSystemPrompt();
 
         $formattedPrompt = $category
             ? "Kategori/Mood: {$category}\nPermintaan: {$userPrompt}"
             : $userPrompt;
 
         $baseOptions = [
-            'max_tokens' => $aiConfig['max_tokens'],
-            'temperature' => $aiConfig['temperature'],
+            'max_tokens' => (int) ($extraOptions['max_tokens'] ?? $aiConfig['max_tokens']),
+            'temperature' => (float) ($extraOptions['temperature'] ?? $aiConfig['temperature']),
+            'strict_safety' => (bool) ($extraOptions['strict_safety'] ?? false),
         ];
 
         $primaryName = $aiConfig['primary_provider'];

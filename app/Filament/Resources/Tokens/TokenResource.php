@@ -6,6 +6,7 @@ use App\Enums\SourceTrigger;
 use App\Enums\TokenStatus;
 use App\Filament\Resources\Tokens\Pages\ManageTokens;
 use App\Models\Token;
+use App\Services\Content\SiteSettingService;
 use App\Services\Token\TokenService;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -156,7 +157,7 @@ class TokenResource extends Resource
                             ->numeric()
                             ->minValue(1)
                             ->maxValue(100)
-                            ->default(3)
+                            ->default(fn (SiteSettingService $settingService): int => $settingService->getDefaultTokenMaxUses())
                             ->required(),
                         Textarea::make('note')
                             ->label('Catatan Admin (Opsional)')
@@ -216,6 +217,38 @@ class TokenResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
+                    BulkAction::make('bulk_top_up')
+                        ->label('Top-up Kuota Terpilih')
+                        ->icon(Heroicon::OutlinedPlusCircle)
+                        ->color('success')
+                        ->deselectRecordsAfterCompletion()
+                        ->schema([
+                            TextInput::make('additional_uses')
+                                ->label('Tambah Kuota per Token')
+                                ->numeric()
+                                ->minValue(1)
+                                ->maxValue(100)
+                                ->default(fn (SiteSettingService $settingService): int => $settingService->getDefaultTokenMaxUses())
+                                ->required(),
+                            Textarea::make('note')
+                                ->label('Catatan Admin (Opsional)')
+                                ->maxLength(200),
+                        ])
+                        ->action(function (Collection $records, array $data, TokenService $tokenService): void {
+                            $added = 0;
+                            $qty = (int) $data['additional_uses'];
+                            foreach ($records as $record) {
+                                if ($record instanceof Token && $record->status !== TokenStatus::Revoked) {
+                                    $tokenService->topUp($record, $qty, $data['note'] ?? 'Bulk top-up dari tabel Manajemen Token');
+                                    $added++;
+                                }
+                            }
+
+                            Notification::make()
+                                ->title("{$added} token ditambah +{$qty} kuota.")
+                                ->success()
+                                ->send();
+                        }),
                     BulkAction::make('bulk_revoke')
                         ->label('Revoke Token Terpilih')
                         ->icon(Heroicon::OutlinedNoSymbol)

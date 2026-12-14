@@ -278,6 +278,7 @@
 }
 
 .aiketawa-sheet-table .fi-ta-cell:has(.fi-ta-record-checkbox),
+.aiketawa-sheet-table .fi-ta-cell:has(.fi-ta-reorder-handle),
 .aiketawa-sheet-table .fi-ta-cell:has(.fi-ta-actions),
 .aiketawa-sheet-table .fi-ta-selection-cell {
     padding: 0.35rem 0.45rem !important;
@@ -313,6 +314,16 @@
     padding: 0.45rem 1rem 0.75rem !important;
     border-top: none !important;
     font-size: 11px !important;
+}
+
+/* Kategori Jokes: sembunyikan pemicu reorder bawaan Filament (sudah dipindah ke header sheet)
+   dan ciutkan toolbar kosong saat tidak ada checkbox baris yang dipilih. */
+.aiketawa-categories-sheet .fi-ta-header-toolbar .fi-ta-actions > button[wire\:click*="toggleTableReordering"] {
+    display: none !important;
+}
+
+.aiketawa-categories-sheet .fi-ta-header-toolbar:not(:has(.fi-dropdown:not([x-cloak]):not([style*="display: none"]):not([style*="display:none"]))) {
+    display: none !important;
 }
 
 /* Mobile Toggle Button */

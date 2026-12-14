@@ -25,14 +25,16 @@ class CategoryForm
                 ->maxLength(120)
                 ->unique(ignoreRecord: true),
             FileUpload::make('image_path')
-                ->label('Gambar / Ikon Kategori')
+                ->label('Gambar / Ikon Kategori (JPG, PNG, WebP)')
                 ->image()
+                ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                 ->disk('public')
                 ->directory('categories')
                 ->maxSize(2048),
             TextInput::make('sort_order')
                 ->label('Urutan Tampil')
                 ->numeric()
+                ->minValue(0)
                 ->default(0)
                 ->required(),
         ]);

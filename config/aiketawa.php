@@ -49,6 +49,22 @@ return [
         'default_temperature' => (float) env('AI_DEFAULT_TEMPERATURE', 0.85),
         'max_attempts_per_provider' => (int) env('AI_MAX_ATTEMPTS_PER_PROVIDER', 2),
         'key_cooldown_seconds' => (int) env('AI_KEY_COOLDOWN_SECONDS', 60),
+        'daily_similarity_threshold' => (float) env('AI_DAILY_SIMILARITY_THRESHOLD', 0.68),
+        'baseline_blocklist' => [
+            // Pornografi / seksual eksplisit
+            'pornografi', 'porno', 'bokep', 'jav', 'hentai', 'mesum', 'cabul', 'ngewe', 'ngentot',
+            'entot', 'memek', 'kontol', 'ngocok', 'colmek', 'coli', 'masturbasi', 'onani', 'peju',
+            'perkosa', 'pemerkosaan', 'bugil', 'telanjang', 'sange', 'horny', 'milf', 'bdsm', 'fetish',
+            'open bo', 'perek', 'lonte', 'pelacur', 'psk', 'gigolo',
+            // Umpatan kasar ekstrem
+            'anjing', 'bangsat', 'bajingan', 'keparat', 'brengsek', 'jancok', 'jancuk', 'cukimai',
+            'tai', 'pantek', 'puki', 'kimak', 'babi', 'kunyuk', 'pecun', 'asu',
+            // SARA, ujaran kebencian & kekerasan ekstrem
+            'kafir', 'murtad', 'penistaan agama', 'pribumi', 'nonpribumi', 'cina babi', 'antek aseng',
+            'bunuh diri', 'bom bunuh diri', 'teroris', 'terorisme', 'bantai', 'pembantaian',
+            // Judi online & narkotika
+            'slot gacor', 'judol', 'judi online', 'togel', 'sbobet', 'zeus gacor', 'sabu', 'ganja', 'kokain', 'heroin',
+        ],
         'providers' => [
             'gemini' => [
                 'api_key' => env('GEMINI_API_KEY'),

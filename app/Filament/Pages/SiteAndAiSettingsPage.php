@@ -5,7 +5,6 @@ namespace App\Filament\Pages;
 use App\Models\SiteSetting;
 use App\Services\Content\SiteSettingService;
 use BackedEnum;
-use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -37,7 +36,10 @@ class SiteAndAiSettingsPage extends Page
 
         $this->form->fill([
             'global_access_mode' => $settingService->getGlobalAccessMode(),
-            'hero_image_path' => $settingService->get('hero_image_path'),
+            'token_default_max_uses' => $settingService->getDefaultTokenMaxUses(),
+            'auto_daily_jokes_enabled' => $settingService->isAutoDailyJokesEnabled() ? '1' : '0',
+            'auto_daily_jokes_publish_mode' => $settingService->getAutoDailyJokesPublishMode(),
+            'auto_daily_jokes_featured_mode' => $settingService->getAutoDailyJokesFeaturedMode(),
             'ai_primary_provider' => $settingService->get('ai_primary_provider', 'gemini'),
             'ai_fallback_provider' => $settingService->get('ai_fallback_provider', 'openai'),
             'ai_max_tokens' => $settingService->get('ai_max_tokens', '320'),
@@ -55,7 +57,7 @@ class SiteAndAiSettingsPage extends Page
     {
         return $schema
             ->components([
-                Section::make('Mode Akses & Tampilan Beranda')
+                Section::make('Mode Akses & Kuota Token')
                     ->columns(2)
                     ->schema([
                         Select::make('global_access_mode')
@@ -65,13 +67,44 @@ class SiteAndAiSettingsPage extends Page
                                 'full_token_gated' => 'Full Token-Gated (Wajib Token di Awal)',
                             ])
                             ->required(),
-                        FileUpload::make('hero_image_path')
-                            ->label('Gambar Latar Hero Beranda (Lokal, Non-CDN)')
-                            ->disk('public')
-                            ->directory('hero')
-                            ->image()
-                            ->maxSize(2048)
-                            ->helperText('Kosongkan untuk memakai gambar bawaan lokal (/images/hero-ketawa.jpg).'),
+                        TextInput::make('token_default_max_uses')
+                            ->label('Default Kuota Prompt per Token Baru (1–100)')
+                            ->numeric()
+                            ->minValue(1)
+                            ->maxValue(100)
+                            ->suffix('× prompt')
+                            ->helperText('Berlaku untuk semua token BARU (Manual & Webhook tanpa override). Token lama tetap mempertahankan kuotanya.')
+                            ->required(),
+                    ]),
+                Section::make('Auto-Generate Jokes Harian (1 Konten/Hari/Kategori)')
+                    ->description('Mengatur generator jokes harian otomatis per kategori beserta mode publikasi dan penandaan Jokes Hari Ini.')
+                    ->columns(3)
+                    ->schema([
+                        Select::make('auto_daily_jokes_enabled')
+                            ->label('Status Scheduler Harian (00:05 WIB)')
+                            ->options([
+                                '1' => 'Aktif (Generate 1 Konten/Kategori/Hari)',
+                                '0' => 'Nonaktif (Hanya Manual)',
+                            ])
+                            ->required(),
+                        Select::make('auto_daily_jokes_publish_mode')
+                            ->label('Mode Publikasi Hasil AI')
+                            ->options([
+                                'auto_publish' => 'Otomatis Tayang (Auto-Publish)',
+                                'draft_review' => 'Masuk Draft / Perlu Review Admin',
+                            ])
+                            ->helperText('Jika pilih Draft/Review, konten aman masuk status Draft dan baru tampil publik setelah di-Publish admin.')
+                            ->required(),
+                        Select::make('auto_daily_jokes_featured_mode')
+                            ->label('Mode Penandaan Jokes Hari Ini')
+                            ->options([
+                                'rotate_one' => 'Rotasi 1 Kategori per Hari (Direkomendasikan)',
+                                'first_category' => 'Kategori Urutan Pertama Saja',
+                                'all_categories' => 'Semua Kategori yang Digenerate',
+                                'none' => 'Tidak Otomatis (Atur Manual)',
+                            ])
+                            ->helperText('Menentukan joke kategori mana yang otomatis ditandai sebagai kartu Jokes Hari Ini.')
+                            ->required(),
                     ]),
                 Section::make('Konfigurasi AI & Guardrail')
                     ->columns(2)
@@ -141,9 +174,14 @@ class SiteAndAiSettingsPage extends Page
     {
         $state = $this->form->getState();
 
+        $defaultMaxUses = max(1, min(100, (int) ($state['token_default_max_uses'] ?? 3)));
+
         $pairs = [
             'global_access_mode' => (string) $state['global_access_mode'],
-            'hero_image_path' => filled($state['hero_image_path'] ?? null) ? (string) $state['hero_image_path'] : null,
+            'token_default_max_uses' => (string) $defaultMaxUses,
+            'auto_daily_jokes_enabled' => (string) ($state['auto_daily_jokes_enabled'] ?? '1'),
+            'auto_daily_jokes_publish_mode' => (string) ($state['auto_daily_jokes_publish_mode'] ?? 'auto_publish'),
+            'auto_daily_jokes_featured_mode' => (string) ($state['auto_daily_jokes_featured_mode'] ?? 'rotate_one'),
             'ai_primary_provider' => (string) $state['ai_primary_provider'],
             'ai_fallback_provider' => (string) $state['ai_fallback_provider'],
             'ai_max_tokens' => (string) $state['ai_max_tokens'],

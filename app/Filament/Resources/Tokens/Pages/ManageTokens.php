@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Tokens\Pages;
 use App\Enums\SourceTrigger;
 use App\Enums\TokenStatus;
 use App\Filament\Resources\Tokens\TokenResource;
+use App\Services\Content\SiteSettingService;
 use App\Services\Token\TokenMatrixService;
 use App\Services\Token\TokenService;
 use Filament\Actions\Action;
@@ -208,7 +209,7 @@ class ManageTokens extends ManageRecords
                         ->numeric()
                         ->minValue(1)
                         ->maxValue(100)
-                        ->default((int) config('aiketawa.token.default_max_uses', 3))
+                        ->default(fn (SiteSettingService $settingService): int => $settingService->getDefaultTokenMaxUses())
                         ->required(),
                     DateTimePicker::make('expires_at')
                         ->label('Kedaluwarsa (Opsional)')

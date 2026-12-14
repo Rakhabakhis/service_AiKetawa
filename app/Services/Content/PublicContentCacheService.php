@@ -7,7 +7,9 @@ use App\Models\Category;
 use App\Models\Quiz;
 use App\Models\StaticJoke;
 use Carbon\CarbonInterface;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Centralized public content cache keys, schedule-aware TTLs, and invalidation.
@@ -16,6 +18,8 @@ use Illuminate\Support\Facades\Cache;
 class PublicContentCacheService
 {
     public const string DAILY_JOKES_KEY = 'jokes:public:daily';
+
+    public const string CATEGORY_FEED_KEY = 'jokes:public:category-feed';
 
     public const string CATEGORIES_KEY = 'categories:list';
 
@@ -31,7 +35,7 @@ class PublicContentCacheService
      */
     public function getCategories(): array
     {
-        return Cache::remember(
+        return $this->rememberWithStampedeLock(
             self::CATEGORIES_KEY,
             3600,
             fn (): array => Category::query()
@@ -44,6 +48,88 @@ class PublicContentCacheService
                     'image_path' => $category->image_path,
                 ])
                 ->all(),
+        );
+    }
+
+    /**
+     * Returns bounded published public jokes grouped by category (window-capped at N per category)
+     * plus total published count per category in 2 indexed queries + stampede-protected Redis cache.
+     *
+     * @return array<int, array{total: int, jokes: array<int, array<string, mixed>>}>
+     */
+    public function getCategoryJokesFeed(int $perCategoryLimit = 4): array
+    {
+        $limit = max(1, min(10, $perCategoryLimit));
+        $ttl = $this->resolveScheduleAwareTtl(3600);
+
+        return $this->rememberWithStampedeLock(
+            self::CATEGORY_FEED_KEY . ":{$limit}",
+            $ttl,
+            function () use ($limit): array {
+                $categories = $this->getCategories();
+                if ($categories === []) {
+                    return [];
+                }
+
+                $now = now();
+                $publicAccess = AccessLevel::Public->value;
+
+                $statsByCategory = StaticJoke::query()
+                    ->where('access_level', $publicAccess)
+                    ->whereNotNull('published_at')
+                    ->where('published_at', '<=', $now)
+                    ->selectRaw('category_id, COUNT(*) as aggregate, COALESCE(SUM(likes_count), 0) as total_likes')
+                    ->groupBy('category_id')
+                    ->get()
+                    ->keyBy('category_id');
+
+                $rankedSql = '
+                    SELECT id, category_id, slug, content, likes_count, published_at
+                    FROM (
+                        SELECT
+                            id,
+                            category_id,
+                            slug,
+                            content,
+                            likes_count,
+                            published_at,
+                            ROW_NUMBER() OVER (PARTITION BY category_id ORDER BY published_at DESC, id DESC) AS rn
+                        FROM static_jokes
+                        WHERE access_level = ?
+                          AND published_at IS NOT NULL
+                          AND published_at <= ?
+                    ) ranked
+                    WHERE rn <= ?
+                    ORDER BY category_id ASC, published_at DESC, id DESC
+                ';
+
+                $rows = DB::select($rankedSql, [$publicAccess, $now, $limit]);
+
+                $grouped = [];
+                foreach ($rows as $row) {
+                    $catId = (int) $row->category_id;
+                    $grouped[$catId][] = [
+                        'id' => (int) $row->id,
+                        'slug' => (string) $row->slug,
+                        'content' => (string) $row->content,
+                        'likes_count' => (int) $row->likes_count,
+                        'published_at' => $row->published_at ? (string) $row->published_at : null,
+                    ];
+                }
+
+                $feed = [];
+                foreach ($categories as $category) {
+                    $catId = (int) $category['id'];
+                    $stats = $statsByCategory->get($catId);
+                    $feed[$catId] = [
+                        'total' => (int) ($stats->aggregate ?? 0),
+                        'total_likes' => (int) ($stats->total_likes ?? 0),
+                        'jokes' => $grouped[$catId] ?? [],
+                    ];
+                }
+
+                return $feed;
+            },
         );
     }
 
@@ -63,7 +149,7 @@ class PublicContentCacheService
             'published_at' => $joke->published_at?->toIso8601String(),
         ];
 
-        return Cache::remember(
+        return $this->rememberWithStampedeLock(
             self::DAILY_JOKES_KEY,
             $ttl,
             fn (): array => [
@@ -187,11 +273,47 @@ class PublicContentCacheService
     {
         Cache::forget(self::CATEGORIES_KEY);
         Cache::forget(self::DAILY_JOKES_KEY);
+        Cache::forget(self::CATEGORY_FEED_KEY . ':4');
     }
 
     public function invalidateJokes(): void
     {
         Cache::forget(self::DAILY_JOKES_KEY);
+        Cache::forget(self::CATEGORY_FEED_KEY . ':4');
+    }
+
+    /**
+     * Prevents cache stampede (thundering herd) under high traffic by letting only one request rebuild on miss.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    private function rememberWithStampedeLock(string $key, int $ttlSeconds, callable $callback): mixed
+    {
+        $cached = Cache::get($key);
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        $lock = Cache::lock("lock:{$key}", 5);
+
+        try {
+            return $lock->block(3, function () use ($key, $ttlSeconds, $callback) {
+                $again = Cache::get($key);
+                if ($again !== null) {
+                    return $again;
+                }
+
+                $value = $callback();
+                Cache::put($key, $value, $ttlSeconds);
+
+                return $value;
+            });
+        } catch (LockTimeoutException) {
+            return $callback();
+        }
     }
 
     public function invalidateQuiz(?string $slug = null): void

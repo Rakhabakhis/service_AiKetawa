@@ -45,6 +45,29 @@ class JokeLikeService
     }
 
     /**
+     * Batch fetch buffered like increments for multiple joke IDs in 1 Redis HMGET call.
+     *
+     * @param  array<int, int>  $jokeIds
+     * @return array<int, int>
+     */
+    public function getBufferedCounts(array $jokeIds): array
+    {
+        if ($jokeIds === []) {
+            return [];
+        }
+
+        $keys = array_map(static fn (int $id): string => (string) $id, $jokeIds);
+        $values = Redis::hmget(self::BUFFER_KEY, $keys);
+        $result = [];
+
+        foreach (array_values($jokeIds) as $idx => $id) {
+            $result[$id] = (int) ($values[$idx] ?? 0);
+        }
+
+        return $result;
+    }
+
+    /**
      * Flushes buffered like increments from Redis into PostgreSQL.
      */
     public function flushToDatabase(): int
