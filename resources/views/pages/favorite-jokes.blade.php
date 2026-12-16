@@ -53,6 +53,7 @@
                 @include('pages.partials.joke-card', [
                     'joke' => $joke,
                     'activeToken' => $activeToken,
+                    'publicJokeQuota' => $publicJokeQuota ?? null,
                     'bufferedLikes' => $bufferedLikes,
                 ])
             @endforeach

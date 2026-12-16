@@ -24,6 +24,12 @@ class QuizModuleTest extends TestCase
 
     public function test_public_quiz_api_and_dynamic_personality_og_meta(): void
     {
+        \App\Models\SiteSetting::query()->updateOrCreate(
+            ['key' => 'quiz_requires_token'],
+            ['value' => '0'],
+        );
+        app(\App\Services\Content\SiteSettingService::class)->invalidate();
+
         $quiz = Quiz::query()->create([
             'slug' => 'tipe-jokes-kantoran',
             'title' => 'Tipe Jokes Kamu di Kantor',

@@ -15,7 +15,7 @@ class EnsureActiveToken
 
     public function handle(Request $request, Closure $next): Response
     {
-        if ($this->tokenSessionService->resolveActiveToken($request) !== null) {
+        if ($this->tokenSessionService->resolveNonExpiredToken($request) !== null) {
             return $next($request);
         }
 

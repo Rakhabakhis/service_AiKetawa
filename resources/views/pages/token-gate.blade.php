@@ -13,6 +13,12 @@
             Saat ini platform sedang dalam mode akses token aktif. Masukkan kode token Anda untuk membuka seluruh konten dan fitur Tanya AI.
         </p>
 
+        @if (request()->query('token_link_error') === '1')
+            <p class="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                Link akses token tidak valid, sudah habis kuotanya, atau sudah kedaluwarsa. Silakan masukkan kode token aktif lain.
+            </p>
+        @endif
+
         <form @submit.prevent="submitToken('{{ route('home') }}')" class="mt-6 space-y-4">
             <div>
                 <label for="gate-token-code" class="block text-sm font-bold text-on-surface">Kode Token</label>

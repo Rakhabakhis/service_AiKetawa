@@ -9,9 +9,11 @@ use App\Models\Token;
 use App\Services\Content\SiteSettingService;
 use App\Services\Token\TokenService;
 use BackedEnum;
+use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -95,15 +97,15 @@ class TokenResource extends Resource
                     ->label('STATUS')
                     ->badge()
                     ->formatStateUsing(function (TokenStatus $state, Token $record): string {
-                        if ($state === TokenStatus::Active && $record->expires_at?->isPast()) {
+                        if ($state !== TokenStatus::Revoked && $record->expires_at?->isPast()) {
                             return 'EXPIRED';
                         }
 
                         return strtoupper($state->value);
                     })
                     ->color(function (TokenStatus $state, Token $record): string {
-                        if ($state === TokenStatus::Active && $record->expires_at?->isPast()) {
-                            return 'warning';
+                        if ($state !== TokenStatus::Revoked && $record->expires_at?->isPast()) {
+                            return TokenStatus::Expired->color();
                         }
 
                         return $state->color();
@@ -113,6 +115,17 @@ class TokenResource extends Resource
                     ->fontFamily('mono')
                     ->limit(14)
                     ->tooltip(fn (Token $record): ?string => $record->reference_id)
+                    ->placeholder('-'),
+                TextColumn::make('subscriber_label')
+                    ->label('SUBSCRIBER')
+                    ->fontFamily('mono')
+                    ->limit(16)
+                    ->tooltip(fn (Token $record): ?string => trim(($record->vas_trigger_code ? "Trigger: {$record->vas_trigger_code}" : '') . ($record->event_type ? " ({$record->event_type})" : '')) ?: null)
+                    ->placeholder('-'),
+                TextColumn::make('vas_trigger_code')
+                    ->label('TRIGGER')
+                    ->badge()
+                    ->color('info')
                     ->placeholder('-'),
                 TextColumn::make('expires_at')
                     ->label('EXPIRED')
@@ -162,18 +175,24 @@ class TokenResource extends Resource
                         Textarea::make('note')
                             ->label('Catatan Admin (Opsional)')
                             ->maxLength(200),
+                        self::expiryExtensionField(showOnlyWhenExpired: true),
                     ])
                     ->action(function (Token $record, array $data, TokenService $tokenService): void {
-                        $tokenService->topUp(
-                            $record,
-                            (int) $data['additional_uses'],
-                            $data['note'] ?? null,
+                        [$newExpiresAt, $clearExpiration] = self::resolveExpiryOption($data['expiry_action'] ?? null);
+
+                        $updated = $tokenService->topUp(
+                            token: $record,
+                            additionalUses: (int) $data['additional_uses'],
+                            note: $data['note'] ?? null,
+                            newExpiresAt: $newExpiresAt,
+                            clearExpiration: $clearExpiration,
                         );
 
-                        Notification::make()
-                            ->title("Kuota token {$record->code} berhasil ditambah.")
-                            ->success()
-                            ->send();
+                        $notif = Notification::make()
+                            ->title("Kuota token {$record->code} ditambah (status: {$updated->status->label()}).");
+
+                        $updated->status === TokenStatus::Active ? $notif->success() : $notif->warning();
+                        $notif->send();
                     }),
                 Action::make('reset_quota')
                     ->label('Reset')
@@ -183,14 +202,25 @@ class TokenResource extends Resource
                     ->color('warning')
                     ->size('xs')
                     ->requiresConfirmation()
-                    ->visible(fn (Token $record): bool => $record->status !== TokenStatus::Revoked && $record->used_count > 0)
-                    ->action(function (Token $record, TokenService $tokenService): void {
-                        $tokenService->resetQuota($record, 'Reset kuota oleh admin');
+                    ->visible(fn (Token $record): bool => $record->status !== TokenStatus::Revoked && ($record->used_count > 0 || $record->status === TokenStatus::Exhausted || $record->status === TokenStatus::Expired))
+                    ->schema([
+                        self::expiryExtensionField(showOnlyWhenExpired: true),
+                    ])
+                    ->action(function (Token $record, array $data, TokenService $tokenService): void {
+                        [$newExpiresAt, $clearExpiration] = self::resolveExpiryOption($data['expiry_action'] ?? null);
 
-                        Notification::make()
-                            ->title("Kuota token {$record->code} direset ke 0/{$record->max_uses}.")
-                            ->success()
-                            ->send();
+                        $updated = $tokenService->resetQuota(
+                            token: $record,
+                            note: 'Reset kuota oleh admin',
+                            newExpiresAt: $newExpiresAt,
+                            clearExpiration: $clearExpiration,
+                        );
+
+                        $notif = Notification::make()
+                            ->title("Kuota token {$record->code} direset ke 0/{$updated->max_uses} (status: {$updated->status->label()}).");
+
+                        $updated->status === TokenStatus::Active ? $notif->success() : $notif->warning();
+                        $notif->send();
                     }),
                 Action::make('revoke')
                     ->label('Revoke')
@@ -233,13 +263,21 @@ class TokenResource extends Resource
                             Textarea::make('note')
                                 ->label('Catatan Admin (Opsional)')
                                 ->maxLength(200),
+                            self::expiryExtensionField(showOnlyWhenExpired: false),
                         ])
                         ->action(function (Collection $records, array $data, TokenService $tokenService): void {
+                            [$newExpiresAt, $clearExpiration] = self::resolveExpiryOption($data['expiry_action'] ?? null);
                             $added = 0;
                             $qty = (int) $data['additional_uses'];
                             foreach ($records as $record) {
                                 if ($record instanceof Token && $record->status !== TokenStatus::Revoked) {
-                                    $tokenService->topUp($record, $qty, $data['note'] ?? 'Bulk top-up dari tabel Manajemen Token');
+                                    $tokenService->topUp(
+                                        token: $record,
+                                        additionalUses: $qty,
+                                        note: $data['note'] ?? 'Bulk top-up dari tabel Manajemen Token',
+                                        newExpiresAt: $newExpiresAt,
+                                        clearExpiration: $clearExpiration,
+                                    );
                                     $added++;
                                 }
                             }
@@ -278,5 +316,40 @@ class TokenResource extends Resource
         return [
             'index' => ManageTokens::route('/'),
         ];
+    }
+
+    private static function expiryExtensionField(bool $showOnlyWhenExpired): Select
+    {
+        $field = Select::make('expiry_action')
+            ->label('Masa Berlaku Token')
+            ->options([
+                'extend_2d' => 'Perpanjang +2 Hari dari sekarang',
+                'extend_7d' => 'Perpanjang +7 Hari dari sekarang',
+                'extend_30d' => 'Perpanjang +30 Hari dari sekarang',
+                'never' => 'Jadikan Tanpa Batas Kedaluwarsa',
+                'keep' => 'Biarkan Masa Berlaku Saat Ini',
+            ])
+            ->default($showOnlyWhenExpired ? 'extend_2d' : 'keep')
+            ->helperText('Token yang sudah melewati tanggal kedaluwarsa perlu diperpanjang agar langsung aktif.');
+
+        if ($showOnlyWhenExpired) {
+            $field->visible(fn (?Token $record): bool => $record?->expires_at?->isPast() ?? false);
+        }
+
+        return $field;
+    }
+
+    /**
+     * @return array{0: ?CarbonInterface, 1: bool}
+     */
+    private static function resolveExpiryOption(?string $option): array
+    {
+        return match ($option) {
+            'extend_2d' => [now()->addDays(2), false],
+            'extend_7d' => [now()->addDays(7), false],
+            'extend_30d' => [now()->addDays(30), false],
+            'never' => [null, true],
+            default => [null, false],
+        };
     }
 }

@@ -8,6 +8,7 @@ use App\Filament\Resources\Tokens\TokenResource;
 use App\Services\Content\SiteSettingService;
 use App\Services\Token\TokenMatrixService;
 use App\Services\Token\TokenService;
+use App\Services\Vas\VasTriggerService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Textarea;
@@ -152,9 +153,17 @@ class ManageTokens extends ManageRecords
         if (filled($this->filterSearch)) {
             $term = trim($this->filterSearch);
             $upper = strtoupper($term);
-            $query->where(function (Builder $sub) use ($term, $upper): void {
+            $subscriber = app(VasTriggerService::class)->normalizeSubscriberIdentity($term);
+
+            $query->where(function (Builder $sub) use ($term, $upper, $subscriber): void {
                 $sub->where('code', 'ilike', "%{$upper}%")
-                    ->orWhere('reference_id', 'ilike', "%{$term}%");
+                    ->orWhere('reference_id', 'ilike', "%{$term}%")
+                    ->orWhere('vas_trigger_code', 'ilike', "%{$upper}%")
+                    ->orWhere('subscriber_label', 'ilike', "%{$term}%");
+
+                if ($subscriber !== null) {
+                    $sub->orWhere('subscriber_hash', $subscriber['hash']);
+                }
             });
         }
 
@@ -167,11 +176,13 @@ class ManageTokens extends ManageRecords
                 TokenStatus::Active->value => $query
                     ->where('status', TokenStatus::Active)
                     ->where(fn (Builder $sub) => $sub->whereNull('expires_at')->orWhere('expires_at', '>', now())),
-                TokenStatus::Exhausted->value => $query->where('status', TokenStatus::Exhausted),
+                TokenStatus::Exhausted->value => $query
+                    ->where('status', TokenStatus::Exhausted)
+                    ->where(fn (Builder $sub) => $sub->whereNull('expires_at')->orWhere('expires_at', '>', now())),
                 TokenStatus::Expired->value => $query->where(function (Builder $sub): void {
                     $sub->where('status', TokenStatus::Expired)
                         ->orWhere(fn (Builder $inner) => $inner
-                            ->where('status', TokenStatus::Active)
+                            ->where('status', '!=', TokenStatus::Revoked->value)
                             ->whereNotNull('expires_at')
                             ->where('expires_at', '<=', now()));
                 }),
@@ -212,8 +223,14 @@ class ManageTokens extends ManageRecords
                         ->default(fn (SiteSettingService $settingService): int => $settingService->getDefaultTokenMaxUses())
                         ->required(),
                     DateTimePicker::make('expires_at')
-                        ->label('Kedaluwarsa (Opsional)')
+                        ->label('Kedaluwarsa (Default 1 Hari, Opsional)')
                         ->timezone('Asia/Jakarta')
+                        ->default(function (SiteSettingService $settingService): ?Carbon {
+                            $days = $settingService->getDefaultTokenExpiresDays();
+
+                            return $days > 0 ? now('Asia/Jakarta')->addDays($days) : null;
+                        })
+                        ->helperText('Otomatis terisi sesuai Default Masa Berlaku di Pengaturan Sistem (kosongkan jika tanpa batas waktu).')
                         ->nullable(),
                     Textarea::make('note')
                         ->label('Catatan (Opsional)')
@@ -234,6 +251,7 @@ class ManageTokens extends ManageRecords
                             sourceTrigger: SourceTrigger::Manual,
                             expiresAt: $expiresAt,
                             metadata: $metadata,
+                            useDefaultExpiry: false,
                         )->code;
                     }
 
@@ -265,6 +283,8 @@ class ManageTokens extends ManageRecords
                 'Terpakai',
                 'Maks Kuota',
                 'Sumber Trigger',
+                'Trigger VAS',
+                'Subscriber',
                 'Reference ID',
                 'Kedaluwarsa',
                 'Terakhir Dipakai',
@@ -281,6 +301,8 @@ class ManageTokens extends ManageRecords
                             $token->used_count,
                             $token->max_uses,
                             $token->source_trigger->value,
+                            $token->vas_trigger_code ?? '',
+                            $token->subscriber_label ?? '',
                             $token->reference_id ?? '',
                             $token->expires_at?->timezone('Asia/Jakarta')->toIso8601String() ?? '',
                             $token->last_used_at?->timezone('Asia/Jakarta')->toIso8601String() ?? '',

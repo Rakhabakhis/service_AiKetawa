@@ -6,6 +6,7 @@ use App\Models\SiteSetting;
 use App\Services\Content\SiteSettingService;
 use BackedEnum;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -42,6 +43,9 @@ class HomepageSettingsPage extends Page
 
     public function mount(SiteSettingService $settingService): void
     {
+        $premium = $settingService->getPremiumPopupConfig();
+        $promo = $settingService->getLeaderboardPromoConfig();
+
         $this->form->fill([
             'hero_image_path' => $settingService->get('hero_image_path'),
             'hero_image_opacity' => $this->clampPercentage($settingService->get('hero_image_opacity'), 35, 0, 100),
@@ -49,6 +53,21 @@ class HomepageSettingsPage extends Page
             'hero_title' => $settingService->get('hero_title') ?: self::DEFAULT_HERO_TITLE,
             'hero_subtitle' => $settingService->get('hero_subtitle') ?: self::DEFAULT_HERO_SUBTITLE,
             'hero_prompt_placeholder' => $settingService->get('hero_prompt_placeholder') ?: self::DEFAULT_HERO_PLACEHOLDER,
+            'premium_popup_title' => $premium['title'],
+            'premium_popup_subtitle' => $premium['subtitle'],
+            'premium_popup_benefits' => implode("\n", $premium['benefits']),
+            'premium_popup_badge_text' => $premium['badge_text'],
+            'premium_popup_mascot_path' => $settingService->get('premium_popup_mascot_path'),
+            'premium_popup_price' => $premium['price'],
+            'premium_popup_period' => $premium['period'],
+            'premium_popup_billing_note' => $premium['billing_note'],
+            'premium_popup_cta_label' => $premium['cta_label'],
+            'premium_popup_terms_label' => $premium['terms_label'],
+            'leaderboard_promo_enabled' => $promo['enabled'] ? '1' : '0',
+            'leaderboard_promo_badge' => $promo['badge'],
+            'leaderboard_promo_title' => $promo['title'],
+            'leaderboard_promo_description' => $promo['description'],
+            'leaderboard_promo_cta_label' => $promo['cta_label'],
         ]);
     }
 
@@ -111,6 +130,92 @@ class HomepageSettingsPage extends Page
                             ->columnSpanFull()
                             ->required(),
                     ]),
+                Section::make('Popup Fitur Premium (Tampilan Penawaran Publik)')
+                    ->description('Mengatur konten popup Fitur Premium untuk pengunjung tanpa token atau yang telah mencapai batas klik publik.')
+                    ->columns(2)
+                    ->schema([
+                        TextInput::make('premium_popup_title')
+                            ->label('Judul Popup')
+                            ->maxLength(60)
+                            ->required(),
+                        TextInput::make('premium_popup_badge_text')
+                            ->label('Teks Balon Kuning')
+                            ->maxLength(80)
+                            ->required(),
+                        Textarea::make('premium_popup_subtitle')
+                            ->label('Subjudul Popup')
+                            ->rows(2)
+                            ->maxLength(160)
+                            ->columnSpanFull()
+                            ->required(),
+                        Textarea::make('premium_popup_benefits')
+                            ->label('Daftar Keunggulan (1 poin per baris)')
+                            ->rows(5)
+                            ->columnSpanFull()
+                            ->required(),
+                        FileUpload::make('premium_popup_mascot_path')
+                            ->label('Gambar Maskot Popup (Opsional, Non-CDN)')
+                            ->disk('public')
+                            ->directory('premium')
+                            ->image()
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                            ->maxSize(2048)
+                            ->columnSpanFull()
+                            ->helperText('Kosongkan untuk memakai maskot 3D bawaan (/images/premium-mascot.jpg).'),
+                        TextInput::make('premium_popup_price')
+                            ->label('Harga Paket')
+                            ->maxLength(40)
+                            ->required(),
+                        TextInput::make('premium_popup_period')
+                            ->label('Periode Paket')
+                            ->maxLength(40)
+                            ->required(),
+                        TextInput::make('premium_popup_billing_note')
+                            ->label('Catatan Pembayaran')
+                            ->maxLength(120)
+                            ->columnSpanFull()
+                            ->required(),
+                        TextInput::make('premium_popup_cta_label')
+                            ->label('Teks Tombol Aktivasi (Merah)')
+                            ->maxLength(60)
+                            ->required(),
+                        TextInput::make('premium_popup_terms_label')
+                            ->label('Teks Tautan Ketentuan')
+                            ->maxLength(80)
+                            ->required(),
+                    ]),
+                Section::make('Promo & Ajakan Leaderboard Publik')
+                    ->description('Teks ajakan dan iming-iming di kartu Leaderboard agar pengunjung publik tertarik berlangganan.')
+                    ->columns(2)
+                    ->schema([
+                        Select::make('leaderboard_promo_enabled')
+                            ->label('Tampilkan Banner Ajakan Leaderboard')
+                            ->options([
+                                '1' => 'Aktif',
+                                '0' => 'Nonaktif',
+                            ])
+                            ->required(),
+                        TextInput::make('leaderboard_promo_badge')
+                            ->label('Badge Promo Leaderboard')
+                            ->maxLength(60)
+                            ->required(),
+                        TextInput::make('leaderboard_promo_title')
+                            ->label('Judul Ajakan Leaderboard')
+                            ->maxLength(140)
+                            ->columnSpanFull()
+                            ->required(),
+                        Textarea::make('leaderboard_promo_description')
+                            ->label('Deskripsi Singkat Leaderboard')
+                            ->rows(2)
+                            ->maxLength(220)
+                            ->columnSpanFull()
+                            ->required(),
+                        TextInput::make('leaderboard_promo_cta_label')
+                            ->label('Teks Tombol CTA Leaderboard')
+                            ->maxLength(60)
+                            ->columnSpanFull()
+                            ->required(),
+                    ]),
             ])
             ->statePath('data');
     }
@@ -148,6 +253,17 @@ class HomepageSettingsPage extends Page
             Storage::disk('public')->delete($oldPath);
         }
 
+        $oldMascotPath = $settingService->get('premium_popup_mascot_path');
+        $rawMascotPath = $state['premium_popup_mascot_path'] ?? null;
+        if (is_array($rawMascotPath)) {
+            $rawMascotPath = reset($rawMascotPath) ?: null;
+        }
+        $newMascotPath = filled($rawMascotPath) ? (string) $rawMascotPath : null;
+
+        if (filled($oldMascotPath) && $oldMascotPath !== $newMascotPath && Storage::disk('public')->exists($oldMascotPath)) {
+            Storage::disk('public')->delete($oldMascotPath);
+        }
+
         $imageOpacity = $this->clampPercentage($state['hero_image_opacity'] ?? 35, 35, 0, 100);
         $overlayOpacity = $this->clampPercentage($state['hero_overlay_opacity'] ?? 75, 75, 0, 95);
 
@@ -158,6 +274,21 @@ class HomepageSettingsPage extends Page
             'hero_title' => trim((string) ($state['hero_title'] ?? self::DEFAULT_HERO_TITLE)) ?: self::DEFAULT_HERO_TITLE,
             'hero_subtitle' => trim((string) ($state['hero_subtitle'] ?? self::DEFAULT_HERO_SUBTITLE)) ?: self::DEFAULT_HERO_SUBTITLE,
             'hero_prompt_placeholder' => trim((string) ($state['hero_prompt_placeholder'] ?? self::DEFAULT_HERO_PLACEHOLDER)) ?: self::DEFAULT_HERO_PLACEHOLDER,
+            'premium_popup_title' => trim((string) ($state['premium_popup_title'] ?? 'Fitur Premium')),
+            'premium_popup_subtitle' => trim((string) ($state['premium_popup_subtitle'] ?? 'Nikmati lebih banyak tawa dengan AI Ketawa Premium!')),
+            'premium_popup_benefits' => trim((string) ($state['premium_popup_benefits'] ?? '')),
+            'premium_popup_badge_text' => trim((string) ($state['premium_popup_badge_text'] ?? 'Lebih banyak jokes, lebih banyak tawa!')),
+            'premium_popup_mascot_path' => $newMascotPath,
+            'premium_popup_price' => trim((string) ($state['premium_popup_price'] ?? 'Rp2.000')),
+            'premium_popup_period' => trim((string) ($state['premium_popup_period'] ?? '/ 2 hari')),
+            'premium_popup_billing_note' => trim((string) ($state['premium_popup_billing_note'] ?? 'Langganan mudah melalui pulsa Telkomsel (DCB)')),
+            'premium_popup_cta_label' => trim((string) ($state['premium_popup_cta_label'] ?? 'Aktifkan Sekarang')),
+            'premium_popup_terms_label' => trim((string) ($state['premium_popup_terms_label'] ?? 'Lihat detail harga & ketentuan >')),
+            'leaderboard_promo_enabled' => (string) ($state['leaderboard_promo_enabled'] ?? '1'),
+            'leaderboard_promo_badge' => trim((string) ($state['leaderboard_promo_badge'] ?? '🏆 Edisi Spesial Bulan Ini')),
+            'leaderboard_promo_title' => trim((string) ($state['leaderboard_promo_title'] ?? 'Kejar Top 10 & Raih Kejutan Menarik dari AI Ketawa × Telkomsel!')),
+            'leaderboard_promo_description' => trim((string) ($state['leaderboard_promo_description'] ?? 'Aktifkan paket untuk ikut kumpulkan poin dari setiap Tanya AI dan Kuis seru.')),
+            'leaderboard_promo_cta_label' => trim((string) ($state['leaderboard_promo_cta_label'] ?? 'Aktifkan Paket Sekarang')),
         ];
 
         foreach ($pairs as $key => $value) {

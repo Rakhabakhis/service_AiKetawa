@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\StaticJoke;
 use App\Services\Content\JokeLikeService;
 use App\Services\Content\PublicContentCacheService;
+use App\Services\Content\PublicJokeQuotaService;
 use App\Services\Content\ShareMetaService;
 use App\Services\Content\SiteSettingService;
 use App\Services\Token\TokenSessionService;
@@ -22,6 +23,7 @@ class JokePageController extends Controller
         private readonly SiteSettingService $settingService,
         private readonly TokenSessionService $tokenSessionService,
         private readonly PublicContentCacheService $cacheService,
+        private readonly PublicJokeQuotaService $publicJokeQuotaService,
     ) {}
 
     public function show(string $slug, Request $request): View
@@ -32,10 +34,26 @@ class JokePageController extends Controller
             ->where('slug', $slug)
             ->firstOrFail();
 
-        $activeToken = $this->tokenSessionService->resolveActiveToken($request);
+        $activeToken = $this->tokenSessionService->resolveNonExpiredToken($request);
         $isLocked = $joke->access_level === AccessLevel::TokenActive && $activeToken === null;
+        $publicLimitReached = false;
+        $publicQuota = null;
+
+        if (! $isLocked && $activeToken === null) {
+            $publicQuota = $this->publicJokeQuotaService->attemptAccess($request, $joke->id);
+            if (! $publicQuota['allowed']) {
+                $isLocked = true;
+                $publicLimitReached = true;
+            }
+        }
 
         $shareMeta = $this->shareMetaService->forStaticJoke($joke);
+        if ($isLocked) {
+            $shareMeta['description'] = $publicLimitReached
+                ? 'Batas baca gratis publik telah tercapai. Aktifkan paket atau masukkan kode token untuk membaca selengkapnya.'
+                : 'Konten eksklusif AI Ketawa × Telkomsel. Masukkan kode token aktif untuk membaca jokes ini.';
+        }
+
         $packageInfo = json_decode((string) $this->settingService->get('package_info', '{}'), true) ?: [];
         $displayLikes = $joke->likes_count + $this->likeService->getBufferedCount($joke->id);
 
@@ -43,6 +61,8 @@ class JokePageController extends Controller
             'joke' => $joke,
             'displayLikes' => $displayLikes,
             'isLocked' => $isLocked,
+            'publicLimitReached' => $publicLimitReached,
+            'publicJokeQuota' => $publicQuota,
             'shareMeta' => $shareMeta,
             'activeToken' => $activeToken,
             'packageInfo' => $packageInfo,
@@ -56,9 +76,18 @@ class JokePageController extends Controller
             ->firstOrFail(['id', 'name', 'slug', 'image_path']);
 
         $sort = $request->query('sort') === 'popular' ? 'popular' : 'latest';
-        $activeToken = $this->tokenSessionService->resolveActiveToken($request);
+        $activeToken = $this->tokenSessionService->resolveNonExpiredToken($request);
         $categories = $this->cacheService->getCategories();
         $packageInfo = json_decode((string) $this->settingService->get('package_info', '{}'), true) ?: [];
+
+        $categoryLocked = false;
+        $publicCategoryQuota = null;
+        if ($activeToken === null) {
+            $publicCategoryQuota = $this->publicJokeQuotaService->attemptCategoryAccess($request, $category->id);
+            if (! $publicCategoryQuota['allowed']) {
+                $categoryLocked = true;
+            }
+        }
 
         $query = StaticJoke::query()
             ->published()
@@ -102,13 +131,16 @@ class JokePageController extends Controller
             'sort' => $sort,
             'bufferedLikes' => $bufferedLikes,
             'activeToken' => $activeToken,
+            'categoryLocked' => $categoryLocked,
+            'publicCategoryQuota' => $publicCategoryQuota,
+            'publicJokeQuota' => $activeToken ? null : $this->publicJokeQuotaService->status($request),
             'packageInfo' => $packageInfo,
         ]);
     }
 
     public function favorites(Request $request): View
     {
-        $activeToken = $this->tokenSessionService->resolveActiveToken($request);
+        $activeToken = $this->tokenSessionService->resolveNonExpiredToken($request);
         $categories = $this->cacheService->getCategories();
         $packageInfo = json_decode((string) $this->settingService->get('package_info', '{}'), true) ?: [];
 
@@ -141,6 +173,7 @@ class JokePageController extends Controller
             'jokes' => $jokes,
             'bufferedLikes' => $bufferedLikes,
             'activeToken' => $activeToken,
+            'publicJokeQuota' => $activeToken ? null : $this->publicJokeQuotaService->status($request),
             'packageInfo' => $packageInfo,
         ]);
     }

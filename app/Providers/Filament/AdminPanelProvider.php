@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\Auth\AdminLogin;
 use App\Filament\Pages\Dashboard;
 use App\Http\Middleware\AdminSecurityHeaders;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
@@ -41,7 +42,7 @@ class AdminPanelProvider extends PanelProvider
             ->collapsedSidebarWidth('4.75rem')
             ->sidebarCollapsibleOnDesktop()
             ->path(config('aiketawa.admin_path'))
-            ->login()
+            ->login(AdminLogin::class)
             ->profile()
             ->registration(false)
             ->multiFactorAuthentication(
@@ -65,6 +66,10 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::SIDEBAR_FOOTER,
                 fn () => view('filament.components.sidebar-logout'),
+            )
+            ->renderHook(
+                PanelsRenderHook::AUTH_LOGIN_FORM_AFTER,
+                fn () => view('filament.components.login-footer'),
             )
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')

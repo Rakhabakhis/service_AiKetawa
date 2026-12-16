@@ -4,10 +4,17 @@
 
 @php
     $dailyList = is_array($dailyJokes ?? null) ? array_values($dailyJokes) : [];
-    $favoriteList = is_array($favoriteJokes ?? null) ? array_values($favoriteJokes) : [];
     $quizList = is_array($quizzes ?? null) ? array_values($quizzes) : [];
     $categoryList = is_array($categories ?? null) ? array_values($categories) : [];
     $rawCategoryFeed = is_array($categoryJokesFeed ?? null) ? $categoryJokesFeed : [];
+
+    $unlockedJokeIds = is_array($publicJokeQuota['unlocked_ids'] ?? null)
+        ? array_map('intval', $publicJokeQuota['unlocked_ids'])
+        : [];
+    $unlockedCategoryIds = is_array($publicCategoryQuota['unlocked_ids'] ?? null)
+        ? array_map('intval', $publicCategoryQuota['unlocked_ids'])
+        : [];
+    $hasActiveSession = $activeToken !== null;
 
     $categoryFeedMap = [];
     $defaultCategorySlug = '';
@@ -15,18 +22,30 @@
         $catId = (int) ($catItem['id'] ?? 0);
         $catSlug = (string) ($catItem['slug'] ?? '');
         $feedBucket = $rawCategoryFeed[$catId] ?? ['total' => 0, 'jokes' => []];
-        $mappedJokes = array_map(static function (array $item): array {
-            $detailUrl = route('jokes.show', ['slug' => $item['slug']]);
-            return [
-                'id' => (int) $item['id'],
-                'slug' => (string) $item['slug'],
-                'content' => (string) $item['content'],
-                'likes_count' => (int) ($item['likes_count'] ?? 0),
-                'liked' => false,
-                'detail_url' => $detailUrl,
-                'share_url' => 'https://wa.me/?text=' . urlencode($item['content'] . "\n\nBaca jokes lainnya di AI Ketawa: " . $detailUrl),
-            ];
-        }, is_array($feedBucket['jokes'] ?? null) ? $feedBucket['jokes'] : []);
+        $isCategoryUnlocked = $hasActiveSession || in_array($catId, $unlockedCategoryIds, true);
+
+        $mappedJokes = $isCategoryUnlocked
+            ? array_map(static function (array $item) use ($hasActiveSession, $unlockedJokeIds): array {
+                $jokeId = (int) $item['id'];
+                $detailUrl = route('jokes.show', ['slug' => $item['slug']]);
+                $isUnlocked = $hasActiveSession || in_array($jokeId, $unlockedJokeIds, true);
+                $fullContent = (string) $item['content'];
+
+                return [
+                    'id' => $jokeId,
+                    'slug' => (string) $item['slug'],
+                    'locked' => ! $isUnlocked,
+                    'preview' => \Illuminate\Support\Str::limit($fullContent, 78, '...'),
+                    'content' => $isUnlocked ? $fullContent : '',
+                    'likes_count' => (int) ($item['likes_count'] ?? 0),
+                    'liked' => false,
+                    'detail_url' => $detailUrl,
+                    'share_url' => $isUnlocked
+                        ? ('https://wa.me/?text=' . urlencode($fullContent . "\n\nBaca jokes lainnya di AI Ketawa: " . $detailUrl))
+                        : '',
+                ];
+            }, is_array($feedBucket['jokes'] ?? null) ? $feedBucket['jokes'] : [])
+            : [];
 
         $categoryFeedMap[$catSlug] = [
             'id' => $catId,
@@ -35,10 +54,11 @@
             'total' => (int) ($feedBucket['total'] ?? count($mappedJokes)),
             'total_likes' => (int) ($feedBucket['total_likes'] ?? 0),
             'url' => route('jokes.category', ['slug' => $catSlug]),
+            'locked' => ! $isCategoryUnlocked,
             'jokes' => $mappedJokes,
         ];
 
-        if ($defaultCategorySlug === '' && count($mappedJokes) > 0) {
+        if ($defaultCategorySlug === '' && ($isCategoryUnlocked ? count($mappedJokes) > 0 : (int) ($feedBucket['total'] ?? 0) > 0)) {
             $defaultCategorySlug = $catSlug;
         }
     }
@@ -100,7 +120,7 @@
 
                 {{-- Interactive Tanya AI Prompt Bar --}}
                 <form @submit.prevent="submitAiJoke()" class="mb-4">
-                    <div class="flex items-center gap-2 rounded-full bg-surface-container-lowest p-1.5 pl-4 shadow-md ring-1 ring-white/20">
+                    <div class="flex items-center gap-2 rounded-full bg-surface-container-lowest p-1.5 pl-4 shadow-md ring-1 ring-white/20 transition-shadow focus-within:ring-2 focus-within:ring-secondary-container">
                         <label for="ai-prompt-input" class="sr-only">{{ $heroConfig['placeholder'] ?? 'Mau jokes tentang apa hari ini?' }}</label>
                         <input
                             id="ai-prompt-input"
@@ -110,7 +130,7 @@
                             :maxlength="promptMaxLength"
                             required
                             placeholder="{{ $heroConfig['placeholder'] ?? 'Mau jokes tentang apa hari ini?' }}"
-                            class="min-h-10 flex-1 border-0 bg-transparent p-0 text-sm text-on-surface placeholder:text-outline focus:ring-0 focus:outline-none md:text-base"
+                            class="min-h-10 flex-1 border-0 bg-transparent p-0 text-sm text-on-surface placeholder:text-outline focus:ring-0 focus:outline-none focus-visible:outline-none md:text-base"
                         >
                         <button
                             type="submit"
@@ -130,7 +150,7 @@
                 </form>
 
                 {{-- Horizontal Scroll Mood / Category Chips --}}
-                <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" role="group" aria-label="Pilih mood atau kategori jokes">
+                <div class="flex items-center gap-2 overflow-x-auto no-scrollbar px-1 py-1.5 -mx-1" role="group" aria-label="Pilih mood atau kategori jokes">
                     @foreach ($categoryList as $cat)
                         @php
                             $slug = strtolower((string) ($cat['slug'] ?? $cat['name']));
@@ -140,7 +160,7 @@
                         <button
                             type="button"
                             @click="selectedMood = @js($catName); document.getElementById('ai-prompt-input')?.focus();"
-                            :class="selectedMood === @js($catName) ? 'ring-2 ring-secondary-container shadow-md' : 'opacity-95 hover:opacity-100'"
+                            :class="selectedMood === @js($catName) ? 'ring-2 ring-inset ring-secondary-container shadow-md' : 'opacity-95 hover:opacity-100'"
                             class="shrink-0 cursor-pointer inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition {{ $style['bg'] }}"
                         >
                             @if ($style['icon'] === 'heart')
@@ -200,6 +220,58 @@
                         </button>
                     </div>
                 </div>
+
+                {{-- Riwayat Jokes AI Persisten (Redis per Subscriber / Token) --}}
+                <div x-show="aiHistory.length > 0" x-cloak class="mt-3">
+                    <button
+                        type="button"
+                        @click="historyOpen = !historyOpen"
+                        class="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25"
+                    >
+                        <span>🕒 Riwayat Jokes AI Saya (<span x-text="aiHistory.length"></span>)</span>
+                        <span x-text="historyOpen ? '▲' : '▼'" class="text-[10px] text-secondary-container"></span>
+                    </button>
+
+                    <div
+                        x-show="historyOpen"
+                        x-cloak
+                        class="mt-2.5 max-h-72 space-y-2 overflow-y-auto rounded-2xl border border-white/40 bg-surface-container-lowest p-3.5 text-on-surface shadow-lg"
+                    >
+                        <div class="flex items-center justify-between border-b border-outline-variant/25 pb-2">
+                            <span class="text-xs font-bold text-primary">Tersimpan aman meski berganti token / tutup hasil</span>
+                            <button type="button" @click="historyOpen = false" class="cursor-pointer text-xs font-semibold text-on-surface-variant hover:text-primary">Tutup</button>
+                        </div>
+                        <template x-for="item in aiHistory" :key="item.id">
+                            <article class="rounded-xl border border-outline-variant/35 bg-surface-container-low/50 p-3">
+                                <div class="mb-1 flex items-center justify-between gap-2">
+                                    <span class="truncate text-xs font-bold text-primary" x-text="item.prompt"></span>
+                                    <span class="shrink-0 rounded-full bg-secondary-fixed px-2 py-0.5 text-[10px] font-bold text-on-secondary-fixed" x-text="item.category || 'Umum'"></span>
+                                </div>
+                                <p class="whitespace-pre-line text-xs leading-relaxed text-on-surface" x-text="item.joke"></p>
+                                <div class="mt-2 flex items-center justify-between text-[11px] text-on-surface-variant">
+                                    <span x-text="item.token_code ? `Token: ${item.token_code}` : ''"></span>
+                                    <div class="flex items-center gap-2">
+                                        <a
+                                            :href="whatsappShareUrl(item.joke)"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="font-bold text-primary hover:underline"
+                                        >
+                                            Bagikan WA
+                                        </a>
+                                        <button
+                                            type="button"
+                                            @click="openHistoryItem(item)"
+                                            class="cursor-pointer rounded-lg bg-primary-fixed px-2.5 py-1 font-bold text-primary hover:brightness-95"
+                                        >
+                                            Tampilkan
+                                        </button>
+                                    </div>
+                                </div>
+                            </article>
+                        </template>
+                    </div>
+                </div>
             </div>
 
             {{-- Desktop Session Status Panel --}}
@@ -208,15 +280,30 @@
                     <div class="flex items-center justify-between gap-2 mb-2">
                         <span class="text-xs font-bold uppercase tracking-wider text-secondary-container">Status Sesi AI</span>
                         <template x-if="token">
-                            <span class="rounded-full bg-pastel-mint px-2.5 py-0.5 text-[11px] font-extrabold text-green-900 tabular-nums" x-text="`Aktif • ${token.remaining_uses}/${token.max_uses}`"></span>
+                            <span
+                                class="rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums"
+                                :class="token.remaining_uses > 0 ? 'bg-pastel-mint text-green-900' : 'bg-secondary-fixed text-on-secondary-fixed'"
+                                x-text="token.remaining_uses > 0 ? `Aktif • ${token.remaining_uses}/${token.max_uses}` : `Konten Aktif • AI 0/${token.max_uses}`"
+                            ></span>
                         </template>
                         <template x-if="!token">
                             <span class="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold text-white">Belum Aktif</span>
                         </template>
                     </div>
-                    <p class="text-xs leading-relaxed text-primary-fixed mb-4">
+                    <p class="text-xs leading-relaxed text-primary-fixed mb-3">
                         Mood terpilih: <strong class="text-white" x-text="selectedMood"></strong>. Jika AI gagal merespons atau terblokir filter keamanan, kuota Anda tidak terpotong.
                     </p>
+                    <template x-if="token && token.expires_at">
+                        <p class="mb-3 text-[11px] font-semibold text-blue-100">
+                            Berlaku s/d <span class="font-bold text-white" x-text="formatExpiry(token.expires_at)"></span>
+                        </p>
+                    </template>
+                    <template x-if="leaderboardSummary">
+                        <div class="mb-3 flex items-center justify-between rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs text-white">
+                            <span>Peringkat Bulan Ini</span>
+                            <span class="font-extrabold text-secondary-container tabular-nums" x-text="`#${leaderboardSummary.rank} • ${leaderboardSummary.total_points} poin`"></span>
+                        </div>
+                    </template>
                     <button
                         type="button"
                         @click="token ? openStatusModal() : openTokenModal()"
@@ -323,8 +410,46 @@
             x-data="{
                 activeCatSlug: @js($defaultCategorySlug),
                 categoryFeed: @js($categoryFeedMap),
+                switchingCat: false,
                 get activeCategory() {
                     return this.categoryFeed[this.activeCatSlug] || null;
+                },
+                async switchCategory(catSlug) {
+                    const target = this.categoryFeed[catSlug];
+                    if (!target) return;
+                    if (!target.locked || this.token) {
+                        this.activeCatSlug = catSlug;
+                        return;
+                    }
+                    if (this.switchingCat) return;
+                    this.switchingCat = true;
+                    try {
+                        const res = await fetch('/api/public/categories/' + encodeURIComponent(catSlug) + '/unlock', {
+                            method: 'POST',
+                            headers: { Accept: 'application/json' },
+                            credentials: 'same-origin'
+                        });
+                        const data = await res.json();
+                        if (data.category_quota) {
+                            this.publicCategoryQuota = data.category_quota;
+                        }
+                        if (!res.ok) {
+                            this.openPremiumModal('category_limit');
+                            return;
+                        }
+                        if (data.category) {
+                            this.categoryFeed[catSlug] = {
+                                ...target,
+                                ...data.category,
+                                locked: false,
+                            };
+                        }
+                        this.activeCatSlug = catSlug;
+                    } catch (_) {
+                        this.openPremiumModal('category_limit');
+                    } finally {
+                        this.switchingCat = false;
+                    }
                 },
                 async toggleFeedLike(item) {
                     if (!item || item._liking) return;
@@ -352,20 +477,21 @@
             }"
         >
             {{-- Category Pastel Cards (Mobile horizontal scroll, Desktop 5-col grid) --}}
-            <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-5 md:overflow-visible">
+            <div class="flex gap-3 overflow-x-auto no-scrollbar px-1 py-1.5 -mx-1 md:mx-0 md:p-0 md:grid md:grid-cols-5 md:overflow-visible">
                 @foreach ($categoryList as $idx => $cat)
                     @php
                         $theme = $pastelCardThemes[$idx % count($pastelCardThemes)];
                         $catSlug = (string) ($cat['slug'] ?? '');
                         $catData = $categoryFeedMap[$catSlug] ?? ['total' => 0, 'jokes' => []];
                         $catTotal = (int) ($catData['total'] ?? 0);
-                        $latestSnippet = $catData['jokes'][0]['content'] ?? null;
+                        $firstJoke = $catData['jokes'][0] ?? null;
+                        $latestSnippet = $firstJoke ? (($firstJoke['content'] ?? '') ?: ($firstJoke['preview'] ?? null)) : null;
                     @endphp
                     <button
                         type="button"
-                        @click="activeCatSlug = @js($catSlug)"
+                        @click="switchCategory(@js($catSlug))"
                         :aria-pressed="activeCatSlug === @js($catSlug)"
-                        :class="activeCatSlug === @js($catSlug) ? 'ring-2 ring-primary shadow-sm' : 'opacity-95 hover:opacity-100'"
+                        :class="activeCatSlug === @js($catSlug) ? 'ring-2 ring-inset ring-primary shadow-sm' : 'opacity-95 hover:opacity-100'"
                         class="w-40 shrink-0 cursor-pointer rounded-xl p-4 text-left flex flex-col justify-between transition hover:-translate-y-0.5 active:scale-95 md:w-auto {{ $theme['card'] }}"
                     >
                         <div class="mb-2.5 flex items-center justify-between gap-2">
@@ -378,9 +504,12 @@
                                     </svg>
                                 @endif
                             </div>
-                            @if ($catTotal > 0)
-                                <span class="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums">{{ $catTotal }}</span>
-                            @endif
+                            <div class="flex items-center gap-1">
+                                <span x-show="!token && categoryFeed[@js($catSlug)]?.locked" class="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px]" title="Terkunci di mode gratis">🔒</span>
+                                @if ($catTotal > 0)
+                                    <span class="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums">{{ $catTotal }}</span>
+                                @endif
+                            </div>
                         </div>
                         <div>
                             <h3 class="font-display text-sm font-bold text-on-surface mb-0.5">Jokes {{ $cat['name'] }}</h3>
@@ -397,13 +526,29 @@
             {{-- Panel Daftar Jokes Per Kategori (Zero-request instant switch via cached feed) --}}
             <div x-show="activeCategory" class="mt-4 rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-4 shadow-xs sm:p-5">
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-3">
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
                         <h3 class="font-display text-base font-bold text-on-surface" x-text="activeCategory ? `Jokes ${activeCategory.name}` : 'Jokes Kategori'"></h3>
                         <span
                             x-show="activeCategory && activeCategory.total > 0"
                             class="rounded-full bg-primary-fixed px-2.5 py-0.5 text-[11px] font-bold text-primary tabular-nums"
                             x-text="activeCategory ? `${activeCategory.total} jokes` : ''"
                         ></span>
+                        <template x-if="!token && publicCategoryQuota">
+                            <button
+                                type="button"
+                                @click="openPremiumModal('category_limit')"
+                                class="cursor-pointer rounded-full bg-primary-fixed px-2.5 py-0.5 text-[11px] font-bold text-primary hover:brightness-95 tabular-nums"
+                                x-text="publicCategoryQuota.remaining > 0 ? `Sisa ${publicCategoryQuota.remaining}/${publicCategoryQuota.limit} kategori` : `Kategori ${publicCategoryQuota.limit}/${publicCategoryQuota.limit} terpakai`"
+                            ></button>
+                        </template>
+                        <template x-if="!token && publicJokeQuota">
+                            <button
+                                type="button"
+                                @click="openPremiumModal()"
+                                class="cursor-pointer rounded-full bg-secondary-fixed px-2.5 py-0.5 text-[11px] font-bold text-on-secondary-fixed hover:brightness-95 tabular-nums"
+                                x-text="publicJokeQuota.remaining > 0 ? `Sisa ${publicJokeQuota.remaining}/${publicJokeQuota.limit} baca gratis` : 'Kuota baca habis • Upgrade'"
+                            ></button>
+                        </template>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-3">
@@ -428,40 +573,72 @@
                     <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
                         <template x-for="item in activeCategory.jokes" :key="item.slug">
                             <article class="flex flex-col justify-between rounded-xl border border-outline-variant/35 bg-surface-container-low/55 p-4 transition hover:border-primary/35">
-                                <p class="whitespace-pre-line text-sm font-medium leading-relaxed text-on-surface" x-text="'\u201C' + item.content + '\u201D'"></p>
-
-                                <div class="mt-3 flex items-center justify-between border-t border-outline-variant/25 pt-2.5">
-                                    <button
-                                        type="button"
-                                        @click="toggleFeedLike(item)"
-                                        :aria-pressed="item.liked"
-                                        class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold transition"
-                                        :class="item.liked ? 'bg-secondary-fixed text-on-secondary-fixed' : 'text-on-surface-variant hover:bg-white'"
-                                    >
-                                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3Zm3 11h6.5a2 2 0 0 0 1.94-1.52l1.2-5A2 2 0 0 0 17.7 12H13V6.5a2.5 2.5 0 0 0-2.5-2.5L7 10v11Z"/>
-                                        </svg>
-                                        <span class="tabular-nums" x-text="`${item.likes_count} suka`"></span>
-                                    </button>
-
-                                    <div class="flex items-center gap-2">
-                                        <a :href="item.detail_url" class="px-2 py-1 text-xs font-semibold text-on-surface-variant hover:text-primary">Detail</a>
-                                        <a
-                                            :href="item.share_url"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="inline-flex min-h-8 items-center rounded-lg bg-primary-fixed px-2.5 py-1 text-xs font-bold text-primary transition hover:brightness-95"
-                                        >
-                                            Bagikan
-                                        </a>
+                                <template x-if="item.locked">
+                                    <div>
+                                        <p class="text-sm font-medium leading-relaxed text-on-surface-variant" x-text="'\u201C' + item.preview + '\u201D'"></p>
+                                        <div class="mt-3 flex items-center justify-between border-t border-outline-variant/25 pt-2.5">
+                                            <span class="text-[11px] font-semibold text-on-surface-variant tabular-nums" x-text="`${item.likes_count} suka`"></span>
+                                            <button
+                                                type="button"
+                                                @click="unlockPublicJoke(item)"
+                                                :disabled="item._unlocking"
+                                                class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-bold text-white transition hover:bg-primary-container active:scale-95 disabled:opacity-60"
+                                            >
+                                                <span x-text="item._unlocking ? 'Membuka...' : 'Baca Selengkapnya'"></span>
+                                            </button>
+                                        </div>
                                     </div>
-                                </div>
+                                </template>
+
+                                <template x-if="!item.locked">
+                                    <div class="flex flex-col justify-between h-full">
+                                        <p class="whitespace-pre-line text-sm font-medium leading-relaxed text-on-surface" x-text="'\u201C' + item.content + '\u201D'"></p>
+
+                                        <div class="mt-3 flex items-center justify-between border-t border-outline-variant/25 pt-2.5">
+                                            <button
+                                                type="button"
+                                                @click="toggleFeedLike(item)"
+                                                :aria-pressed="item.liked"
+                                                class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold transition"
+                                                :class="item.liked ? 'bg-secondary-fixed text-on-secondary-fixed' : 'text-on-surface-variant hover:bg-white'"
+                                            >
+                                                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3Zm3 11h6.5a2 2 0 0 0 1.94-1.52l1.2-5A2 2 0 0 0 17.7 12H13V6.5a2.5 2.5 0 0 0-2.5-2.5L7 10v11Z"/>
+                                                </svg>
+                                                <span class="tabular-nums" x-text="`${item.likes_count} suka`"></span>
+                                            </button>
+
+                                            <div class="flex items-center gap-2">
+                                                <a :href="item.detail_url" class="px-2 py-1 text-xs font-semibold text-on-surface-variant hover:text-primary">Detail</a>
+                                                <a
+                                                    :href="item.share_url"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    class="inline-flex min-h-8 items-center rounded-lg bg-primary-fixed px-2.5 py-1 text-xs font-bold text-primary transition hover:brightness-95"
+                                                >
+                                                    Bagikan
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
                             </article>
                         </template>
                     </div>
                 </template>
 
-                <template x-if="activeCategory && activeCategory.jokes.length === 0">
+                <template x-if="activeCategory && activeCategory.locked">
+                    <div class="rounded-xl border border-dashed border-outline-variant/70 bg-surface-container-low/50 p-5 text-center space-y-3">
+                        <p class="text-sm font-bold text-primary">Kategori Terkunci di Mode Publik</p>
+                        <p class="text-xs text-on-surface-variant">Aktifkan paket atau masukkan kode token untuk membuka seluruh kategori &amp; jokes sepuasnya.</p>
+                        <div class="flex flex-wrap justify-center gap-2">
+                            <button type="button" @click="openPremiumModal('category_limit')" class="inline-flex min-h-9 cursor-pointer items-center rounded-lg bg-[#E1062C] px-4 text-xs font-extrabold text-white">Lihat Paket Premium</button>
+                            <button type="button" @click="openTokenModal()" class="inline-flex min-h-9 cursor-pointer items-center rounded-lg bg-primary px-4 text-xs font-bold text-white">Masukkan Token</button>
+                        </div>
+                    </div>
+                </template>
+
+                <template x-if="activeCategory && !activeCategory.locked && activeCategory.jokes.length === 0">
                     <div class="rounded-xl border border-dashed border-outline-variant/70 bg-surface-container-low/40 p-4 text-center text-xs text-on-surface-variant">
                         Belum ada jokes terbit pada kategori <strong x-text="activeCategory.name"></strong>. Klik <strong>Tanya AI Topik Ini</strong> atau tunggu jadwal auto-generate harian!
                     </div>
@@ -487,13 +664,22 @@
             </div>
 
             @if ($featuredQuiz)
+                @php
+                    $featuredNeedsToken = ($quizRequiresToken ?? true) || ! $featuredQuiz['is_public'];
+                    $featuredLocked = $featuredNeedsToken && $activeToken === null;
+                @endphp
                 <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
                     {{-- Featured Quiz Card --}}
                     <div class="{{ count($secondaryQuizzes) > 0 ? 'lg:col-span-7' : 'lg:col-span-12' }} rounded-2xl border border-outline-variant/40 bg-white p-4 shadow-xs sm:p-5">
-                        <div class="flex items-center justify-between mb-3">
-                            <span class="rounded-full px-3 py-1 text-[11px] font-bold {{ $featuredQuiz['is_public'] ? 'bg-secondary-fixed text-on-secondary-fixed' : 'bg-tertiary-fixed text-on-tertiary-fixed-variant' }}">
-                                {{ $featuredQuiz['quiz_type_label'] }} • {{ $featuredQuiz['is_public'] ? 'Gratis' : 'Khusus Token Aktif' }}
-                            </span>
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="rounded-full px-3 py-1 text-[11px] font-bold {{ ! $featuredNeedsToken ? 'bg-secondary-fixed text-on-secondary-fixed' : 'bg-tertiary-fixed text-on-tertiary-fixed-variant' }}">
+                                    {{ $featuredQuiz['quiz_type_label'] }} • {{ $featuredNeedsToken ? 'Khusus Token Aktif' : 'Gratis' }}
+                                </span>
+                                <span class="rounded-full bg-pastel-mint px-2.5 py-1 text-[11px] font-bold text-green-900">
+                                    +{{ (int) config('aiketawa.leaderboard.points_per_quiz', 15) }} Poin Leaderboard
+                                </span>
+                            </div>
                             <svg class="h-5 w-5 text-primary-container" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z"/>
                             </svg>
@@ -504,15 +690,31 @@
                             {{ !empty($featuredQuiz['description']) ? $featuredQuiz['description'] : "Berisi {$featuredQuiz['questions_count']} pertanyaan seru untuk menguji selera humormu!" }}
                         </p>
 
-                        <a
-                            href="{{ route('quizzes.play', ['slug' => $featuredQuiz['slug']]) }}"
-                            class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary-container px-4 py-3 text-sm font-bold text-on-primary transition hover:bg-primary active:scale-95"
-                        >
-                            <span>Mulai Kuis Sekarang</span>
-                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/>
-                            </svg>
-                        </a>
+                        @if ($featuredLocked)
+                            <button
+                                type="button"
+                                @click="openPremiumModal('quiz_locked')"
+                                class="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-container px-4 py-3 text-sm font-bold text-on-primary transition hover:bg-primary active:scale-95"
+                            >
+                                <span>Mulai Kuis &amp; Kumpulkan Poin</span>
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/>
+                                </svg>
+                            </button>
+                            <p class="mt-2 text-center text-[11px] text-on-surface-variant">
+                                Kuis berpoin khusus pelanggan paket/token aktif (tidak memotong kuota AI).
+                            </p>
+                        @else
+                            <a
+                                href="{{ route('quizzes.play', ['slug' => $featuredQuiz['slug']]) }}"
+                                class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary-container px-4 py-3 text-sm font-bold text-on-primary transition hover:bg-primary active:scale-95"
+                            >
+                                <span>Mulai Kuis Sekarang</span>
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/>
+                                </svg>
+                            </a>
+                        @endif
                     </div>
 
                     {{-- Secondary Quiz Cards --}}
@@ -521,9 +723,12 @@
                             @foreach ($secondaryQuizzes as $qIdx => $quiz)
                                 @php
                                     $iconBg = $qIdx % 2 === 0 ? 'bg-pastel-peach text-tertiary-container' : 'bg-pastel-sky text-primary';
+                                    $secNeedsToken = ($quizRequiresToken ?? true) || ! $quiz['is_public'];
+                                    $secLocked = $secNeedsToken && $activeToken === null;
                                 @endphp
                                 <a
                                     href="{{ route('quizzes.play', ['slug' => $quiz['slug']]) }}"
+                                    @if ($secLocked) @click.prevent="openPremiumModal('quiz_locked')" @endif
                                     class="flex flex-col justify-between rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-3.5 shadow-xs transition hover:-translate-y-0.5 active:scale-95 lg:flex-row lg:items-center lg:gap-4"
                                 >
                                     <div class="flex items-center justify-between mb-2.5 lg:mb-0 lg:shrink-0">
@@ -610,27 +815,144 @@
                 @endif
             @endforeach
         </div>
-
-        @if (!empty($favoriteList))
-            <div class="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
-                @foreach (array_slice($favoriteList, 0, 3) as $fav)
-                    <a
-                        href="{{ route('jokes.show', ['slug' => $fav['slug']]) }}"
-                        class="flex flex-col justify-between rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-4 shadow-2xs transition hover:border-primary/40"
-                    >
-                        <div>
-                            <span class="inline-block rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] font-bold text-primary">
-                                {{ $fav['category'] ?? 'Umum' }}
-                            </span>
-                            <p class="mt-2 line-clamp-3 text-sm font-medium leading-relaxed text-on-surface">{{ $fav['content'] }}</p>
-                        </div>
-                        <div class="mt-3 flex items-center justify-between text-[11px] font-semibold text-on-surface-variant">
-                            <span>{{ $fav['likes_count'] }} suka</span>
-                            <span class="text-primary font-bold">Baca &rarr;</span>
-                        </div>
-                    </a>
-                @endforeach
-            </div>
-        @endif
     </section>
+
+    {{-- 5. Leaderboard Sobat Ketawa (Terbuka untuk Publik, Privasi Nickname) --}}
+    @if ($leaderboardEnabled)
+        <section
+            id="leaderboard"
+            class="mx-auto max-w-6xl px-4 pb-6 pt-2 sm:px-6"
+            x-data="{
+                entries: @js($leaderboardEntries),
+                myRank: @js($myLeaderboardRank),
+                period: @js($leaderboardPeriod),
+                totalParticipants: {{ (int) ($leaderboardParticipants ?? 0) }},
+                async reloadLeaderboard() {
+                    try {
+                        const res = await fetch('/api/leaderboard', {
+                            headers: { Accept: 'application/json' },
+                            credentials: 'same-origin',
+                        });
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        if (Array.isArray(data.entries)) this.entries = data.entries;
+                        if (data.total_participants !== undefined) this.totalParticipants = Number(data.total_participants);
+                        this.myRank = data.my_rank ?? this.myRank;
+                    } catch (_) {}
+                }
+            }"
+            @aiketawa:leaderboard-updated.window="reloadLeaderboard()"
+        >
+            <div class="rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-4 shadow-xs sm:p-5">
+                <div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-3">
+                    <div>
+                        <h2 class="font-display text-lg font-bold text-on-surface sm:text-xl">🏅 Leaderboard Sobat Ketawa</h2>
+                        <p class="text-xs text-on-surface-variant">Peringkat peserta aktif bulan ini menggunakan nickname aman (lintas semua token).</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span x-show="totalParticipants > 0" class="rounded-full bg-surface-container px-2.5 py-1 text-[11px] font-bold text-on-surface-variant tabular-nums" x-text="`${totalParticipants} peserta`"></span>
+                        <span class="rounded-full bg-primary-fixed px-3 py-1 text-[11px] font-bold text-primary tabular-nums" x-text="`Periode ${period}`"></span>
+                    </div>
+                </div>
+
+                {{-- Peringkat User Aktif --}}
+                <template x-if="myRank">
+                    <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-secondary-container/70 bg-secondary-fixed/45 px-4 py-3 text-xs sm:text-sm">
+                        <div class="flex items-center gap-2.5">
+                            <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-extrabold text-white tabular-nums" x-text="`#${myRank.rank}`"></span>
+                            <div>
+                                <p class="font-bold text-on-surface">Peringkat Kamu (<span class="text-primary" x-text="myRank.display_name"></span>)</p>
+                                <p class="text-[11px] text-on-surface-variant" x-text="`${myRank.ai_prompts_count} Tanya AI • ${myRank.tokens_activated_count} Token • ${myRank.quizzes_completed_count} Kuis`"></p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2.5">
+                            <button
+                                type="button"
+                                @click="openStatusModal()"
+                                class="cursor-pointer rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-primary shadow-2xs hover:bg-surface-container-low"
+                            >
+                                Ubah Nickname
+                            </button>
+                            <span class="font-display text-base font-extrabold text-primary tabular-nums" x-text="`${myRank.total_points} pts`"></span>
+                        </div>
+                    </div>
+                </template>
+
+                {{-- Banner Ajakan & Iming-Iming Konversi untuk Pengunjung Publik --}}
+                @if (!empty($leaderboardPromo['enabled']))
+                    <template x-if="!myRank">
+                        <div class="mb-4 rounded-2xl bg-gradient-to-r from-[#0B2161] to-[#1e3a8a] p-4 text-white shadow-sm">
+                            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div class="space-y-1.5">
+                                    <span class="inline-block rounded-full bg-[#FED01B] px-2.5 py-0.5 text-[10px] font-extrabold text-[#131b2e]">
+                                        {{ $leaderboardPromo['badge'] }}
+                                    </span>
+                                    <h3 class="font-display text-sm font-extrabold text-white sm:text-base">
+                                        {{ $leaderboardPromo['title'] }}
+                                    </h3>
+                                    <p class="text-xs leading-relaxed text-blue-100">
+                                        {{ $leaderboardPromo['description'] }}
+                                    </p>
+                                    <div class="flex flex-wrap gap-1.5 pt-1 text-[10px] font-bold text-[#FFE083]">
+                                        <span class="rounded bg-white/10 px-2 py-0.5">+{{ (int) config('aiketawa.leaderboard.points_per_token_issue', 25) }} Aktivasi Paket</span>
+                                        <span class="rounded bg-white/10 px-2 py-0.5">+{{ (int) config('aiketawa.leaderboard.points_per_quiz', 15) }} Kuis</span>
+                                        <span class="rounded bg-white/10 px-2 py-0.5">+{{ (int) config('aiketawa.leaderboard.points_per_ai_joke', 10) }} Tanya AI</span>
+                                    </div>
+                                </div>
+                                <div class="flex shrink-0 flex-col gap-2 sm:items-end">
+                                    <button
+                                        type="button"
+                                        @click="openPremiumModal()"
+                                        class="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-full bg-[#E1062C] px-4 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#b80523] active:scale-95"
+                                    >
+                                        {{ $leaderboardPromo['cta_label'] }}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="openTokenModal()"
+                                        class="cursor-pointer text-[11px] font-bold text-[#FED01B] hover:underline"
+                                    >
+                                        Sudah punya token? Masukkan kode →
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                @endif
+
+                <template x-if="entries.length > 0">
+                    <div class="space-y-2">
+                        <template x-for="row in entries" :key="`${row.rank}-${row.display_name}`">
+                            <div
+                                class="flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm"
+                                :class="row.is_me ? 'border-primary/40 bg-primary-fixed/35 font-semibold' : 'border-outline-variant/30 bg-surface-container-low/45'"
+                            >
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <span
+                                        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold tabular-nums"
+                                        :class="row.rank === 1 ? 'bg-secondary-container text-on-secondary-fixed' : (row.rank <= 3 ? 'bg-primary text-white' : 'bg-white text-on-surface-variant border border-outline-variant/50')"
+                                        x-text="row.rank === 1 ? '🥇' : (row.rank === 2 ? '🥈' : (row.rank === 3 ? '🥉' : row.rank))"
+                                    ></span>
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="truncate font-bold text-on-surface" x-text="row.display_name"></span>
+                                            <span x-show="row.is_me" class="rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white">Kamu</span>
+                                        </div>
+                                        <p class="text-[11px] text-on-surface-variant" x-text="`${row.ai_prompts_count} AI • ${row.quizzes_completed_count} Kuis`"></p>
+                                    </div>
+                                </div>
+                                <span class="shrink-0 font-display font-extrabold text-primary tabular-nums" x-text="`${row.total_points} pts`"></span>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+
+                <template x-if="entries.length === 0">
+                    <div class="rounded-xl border border-dashed border-outline-variant/70 bg-surface-container-low/40 p-4 text-center text-xs text-on-surface-variant">
+                        Belum ada skor leaderboard bulan ini. Jadilah yang pertama meraih peringkat #1!
+                    </div>
+                </template>
+            </div>
+        </section>
+    @endif
 @endsection

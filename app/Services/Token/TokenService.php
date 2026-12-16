@@ -7,6 +7,7 @@ use App\Enums\TokenStatus;
 use App\Exceptions\TokenUnavailableException;
 use App\Models\Token;
 use App\Services\Content\SiteSettingService;
+use App\Services\Leaderboard\LeaderboardService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -38,10 +39,25 @@ class TokenService
         ?CarbonInterface $expiresAt = null,
         ?string $referenceId = null,
         ?array $metadata = null,
+        ?string $subscriberHash = null,
+        ?string $subscriberLabel = null,
+        ?string $vasTriggerCode = null,
+        ?string $eventType = null,
+        bool $revokePreviousForSubscriber = false,
+        bool $useDefaultExpiry = true,
     ): Token {
-        $resolvedMaxUses = $maxUses ?? ($this->settingService ?? app(SiteSettingService::class))->getDefaultTokenMaxUses();
+        $settings = $this->settingService ?? app(SiteSettingService::class);
+        $resolvedMaxUses = $maxUses ?? $settings->getDefaultTokenMaxUses();
         if ($resolvedMaxUses < 1) {
             throw new InvalidArgumentException('max_uses must be at least 1.');
+        }
+
+        $resolvedExpiresAt = $expiresAt;
+        if ($resolvedExpiresAt === null && $useDefaultExpiry) {
+            $defaultDays = $settings->getDefaultTokenExpiresDays();
+            if ($defaultDays > 0) {
+                $resolvedExpiresAt = now()->addDays($defaultDays);
+            }
         }
 
         $normalizedRef = $referenceId !== null && trim($referenceId) !== ''
@@ -59,7 +75,18 @@ class TokenService
             }
         }
 
-        return DB::transaction(function () use ($resolvedMaxUses, $sourceTrigger, $expiresAt, $normalizedRef, $metadata): Token {
+        return DB::transaction(function () use (
+            $resolvedMaxUses,
+            $sourceTrigger,
+            $resolvedExpiresAt,
+            $normalizedRef,
+            $metadata,
+            $subscriberHash,
+            $subscriberLabel,
+            $vasTriggerCode,
+            $eventType,
+            $revokePreviousForSubscriber,
+        ): Token {
             if ($normalizedRef !== null) {
                 $existing = Token::query()
                     ->where('source_trigger', $sourceTrigger)
@@ -72,19 +99,196 @@ class TokenService
                 }
             }
 
+            if ($revokePreviousForSubscriber && filled($subscriberHash)) {
+                $this->revokeActiveBySubscriberLocked($subscriberHash, 'Replaced by new renewal cycle token');
+            }
+
             $code = $this->generateUniqueCode();
 
-            return Token::query()->create([
+            $created = Token::query()->create([
                 'code' => $code,
                 'max_uses' => $resolvedMaxUses,
                 'used_count' => 0,
                 'status' => TokenStatus::Active,
                 'source_trigger' => $sourceTrigger,
                 'reference_id' => $normalizedRef,
+                'subscriber_hash' => $subscriberHash,
+                'subscriber_label' => $subscriberLabel,
+                'vas_trigger_code' => $vasTriggerCode,
+                'event_type' => $eventType,
                 'metadata' => $metadata,
-                'expires_at' => $expiresAt,
+                'expires_at' => $resolvedExpiresAt,
             ]);
+
+            if (filled($subscriberHash)) {
+                DB::afterCommit(static function () use ($subscriberHash, $subscriberLabel): void {
+                    app(LeaderboardService::class)->awardPoints(
+                        subscriberHash: $subscriberHash,
+                        subscriberLabel: $subscriberLabel,
+                        points: (int) config('aiketawa.leaderboard.points_per_token_issue', 25),
+                        tokensActivatedDelta: 1,
+                    );
+                });
+            }
+
+            return $created;
         });
+    }
+
+    /**
+     * Extends expiry and refreshes quota on the subscriber's latest non-revoked token for renewal,
+     * with transaction-level idempotency by reference_id. Falls back to creating a fresh token if none exists.
+     *
+     * @param  array<string, mixed>|null  $metadata
+     */
+    public function extendOrIssueForSubscriber(
+        string $subscriberHash,
+        string $subscriberLabel,
+        ?int $maxUses = null,
+        SourceTrigger $sourceTrigger = SourceTrigger::Dcb,
+        ?CarbonInterface $expiresAt = null,
+        ?string $referenceId = null,
+        ?string $vasTriggerCode = null,
+        ?string $eventType = 'renewal',
+        ?array $metadata = null,
+        bool $useDefaultExpiry = true,
+    ): array {
+        $settings = $this->settingService ?? app(SiteSettingService::class);
+        $resolvedMaxUses = $maxUses ?? $settings->getDefaultTokenMaxUses();
+        $resolvedExpiresAt = $expiresAt;
+        if ($resolvedExpiresAt === null && $useDefaultExpiry) {
+            $defaultDays = $settings->getDefaultTokenExpiresDays();
+            if ($defaultDays > 0) {
+                $resolvedExpiresAt = now()->addDays($defaultDays);
+            }
+        }
+        $normalizedRef = $referenceId !== null && trim($referenceId) !== '' ? trim($referenceId) : null;
+
+        return DB::transaction(function () use (
+            $subscriberHash,
+            $subscriberLabel,
+            $resolvedMaxUses,
+            $sourceTrigger,
+            $resolvedExpiresAt,
+            $normalizedRef,
+            $vasTriggerCode,
+            $eventType,
+            $metadata,
+        ): array {
+            if ($normalizedRef !== null) {
+                $replay = Token::query()
+                    ->where('source_trigger', $sourceTrigger)
+                    ->where(function ($query) use ($normalizedRef): void {
+                        $query->where('reference_id', $normalizedRef)
+                            ->orWhereJsonContains('metadata->renewal_reference_ids', $normalizedRef);
+                    })
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($replay) {
+                    return ['token' => $replay, 'idempotent_replay' => true, 'extended' => false];
+                }
+            }
+
+            $existing = Token::query()
+                ->where('subscriber_hash', $subscriberHash)
+                ->where('status', '!=', TokenStatus::Revoked->value)
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $existing) {
+                $code = $this->generateUniqueCode();
+                $fresh = Token::query()->create([
+                    'code' => $code,
+                    'max_uses' => $resolvedMaxUses,
+                    'used_count' => 0,
+                    'status' => TokenStatus::Active,
+                    'source_trigger' => $sourceTrigger,
+                    'reference_id' => $normalizedRef,
+                    'subscriber_hash' => $subscriberHash,
+                    'subscriber_label' => $subscriberLabel,
+                    'vas_trigger_code' => $vasTriggerCode,
+                    'event_type' => $eventType,
+                    'metadata' => $metadata,
+                    'expires_at' => $resolvedExpiresAt,
+                ]);
+
+                DB::afterCommit(static function () use ($subscriberHash, $subscriberLabel): void {
+                    app(LeaderboardService::class)->awardPoints(
+                        subscriberHash: $subscriberHash,
+                        subscriberLabel: $subscriberLabel,
+                        points: (int) config('aiketawa.leaderboard.points_per_token_issue', 25),
+                        tokensActivatedDelta: 1,
+                    );
+                });
+
+                return ['token' => $fresh, 'idempotent_replay' => false, 'extended' => false];
+            }
+
+            $meta = is_array($existing->metadata) ? $existing->metadata : [];
+            $renewalRefs = is_array($meta['renewal_reference_ids'] ?? null) ? $meta['renewal_reference_ids'] : [];
+            if ($normalizedRef !== null && ! in_array($normalizedRef, $renewalRefs, true)) {
+                $renewalRefs[] = $normalizedRef;
+            }
+            $meta['renewal_reference_ids'] = array_slice($renewalRefs, -50);
+            if (is_array($metadata)) {
+                $meta['last_renewal_payload'] = $metadata;
+            }
+
+            $meta = $this->appendAuditEvent($meta, 'vas_renewal_extended', [
+                'reference_id' => $normalizedRef,
+                'trigger_code' => $vasTriggerCode,
+                'new_max_uses' => $resolvedMaxUses,
+            ]);
+
+            $existing->used_count = 0;
+            $existing->max_uses = $resolvedMaxUses;
+            $existing->status = TokenStatus::Active;
+            $existing->expires_at = $resolvedExpiresAt;
+            $existing->subscriber_label = $subscriberLabel;
+            if ($vasTriggerCode !== null) {
+                $existing->vas_trigger_code = $vasTriggerCode;
+            }
+            $existing->event_type = $eventType;
+            $existing->metadata = $meta;
+            $existing->save();
+
+            DB::afterCommit(static function () use ($subscriberHash, $subscriberLabel): void {
+                app(LeaderboardService::class)->awardPoints(
+                    subscriberHash: $subscriberHash,
+                    subscriberLabel: $subscriberLabel,
+                    points: (int) config('aiketawa.leaderboard.points_per_token_issue', 25),
+                    tokensActivatedDelta: 1,
+                );
+            });
+
+            return ['token' => $existing, 'idempotent_replay' => false, 'extended' => true];
+        });
+    }
+
+    public function revokeActiveBySubscriber(string $subscriberHash, ?string $note = null): int
+    {
+        return DB::transaction(fn (): int => $this->revokeActiveBySubscriberLocked($subscriberHash, $note));
+    }
+
+    private function revokeActiveBySubscriberLocked(string $subscriberHash, ?string $note = null): int
+    {
+        $activeTokens = Token::query()
+            ->where('subscriber_hash', $subscriberHash)
+            ->where('status', TokenStatus::Active)
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($activeTokens as $token) {
+            $token->status = TokenStatus::Revoked;
+            $token->metadata = $this->appendAuditEvent($token->metadata, 'revoked_by_subscriber_event', [
+                'note' => $note,
+            ]);
+            $token->save();
+        }
+
+        return $activeTokens->count();
     }
 
     public function findAndSyncExpiration(string $rawCode): ?Token
@@ -99,11 +303,7 @@ class TokenService
             return null;
         }
 
-        if ($token->status === TokenStatus::Active && $token->expires_at?->isPast()) {
-            $token->status = TokenStatus::Expired;
-            $token->save();
-        } elseif ($token->status === TokenStatus::Active && $token->used_count >= $token->max_uses) {
-            $token->status = TokenStatus::Exhausted;
+        if ($this->reconcileStatus($token)) {
             $token->save();
         }
 
@@ -178,29 +378,15 @@ class TokenService
                 throw new TokenUnavailableException('Kode token tidak ditemukan.', 'not_found', 404);
             }
 
-            if ($token->status === TokenStatus::Active && $token->expires_at?->isPast()) {
-                $token->status = TokenStatus::Expired;
+            if ($this->reconcileStatus($token)) {
                 $token->save();
             }
 
             $this->assertStatusIsActive($token);
 
-            if ($token->used_count >= $token->max_uses) {
-                $token->status = TokenStatus::Exhausted;
-                $token->save();
-
-                throw new TokenUnavailableException(
-                    'Kuota token Anda sudah habis. Aktifkan token baru untuk lanjut Tanya AI.',
-                    'exhausted',
-                    403,
-                );
-            }
-
             $token->used_count += 1;
             $token->last_used_at = now();
-            if ($token->used_count >= $token->max_uses) {
-                $token->status = TokenStatus::Exhausted;
-            }
+            $this->reconcileStatus($token);
             $token->save();
 
             return $token;
@@ -223,33 +409,39 @@ class TokenService
             }
 
             $token->used_count -= 1;
-
-            $notExpired = $token->expires_at === null || $token->expires_at->isFuture();
-            if ($token->status === TokenStatus::Exhausted && $token->used_count < $token->max_uses && $notExpired) {
-                $token->status = TokenStatus::Active;
-            }
+            $this->reconcileStatus($token);
 
             $token->save();
         });
     }
 
-    public function topUp(Token $token, int $additionalUses, ?string $note = null): Token
-    {
+    public function topUp(
+        Token $token,
+        int $additionalUses,
+        ?string $note = null,
+        ?CarbonInterface $newExpiresAt = null,
+        bool $clearExpiration = false,
+    ): Token {
         if ($additionalUses < 1) {
             throw new InvalidArgumentException('Additional uses must be at least 1.');
         }
 
-        return DB::transaction(function () use ($token, $additionalUses, $note): Token {
+        return DB::transaction(function () use ($token, $additionalUses, $note, $newExpiresAt, $clearExpiration): Token {
             $locked = Token::query()->whereKey($token->id)->lockForUpdate()->firstOrFail();
             $locked->max_uses += $additionalUses;
 
-            if ($locked->status === TokenStatus::Exhausted && ($locked->expires_at === null || $locked->expires_at->isFuture())) {
-                $locked->status = TokenStatus::Active;
+            if ($clearExpiration) {
+                $locked->expires_at = null;
+            } elseif ($newExpiresAt !== null) {
+                $locked->expires_at = $newExpiresAt;
             }
+
+            $this->reconcileStatus($locked);
 
             $locked->metadata = $this->appendAuditEvent($locked->metadata, 'top_up', [
                 'added_uses' => $additionalUses,
                 'note' => $note,
+                'new_expires_at' => $locked->expires_at?->toIso8601String(),
             ]);
             $locked->save();
 
@@ -257,18 +449,27 @@ class TokenService
         });
     }
 
-    public function resetQuota(Token $token, ?string $note = null): Token
-    {
-        return DB::transaction(function () use ($token, $note): Token {
+    public function resetQuota(
+        Token $token,
+        ?string $note = null,
+        ?CarbonInterface $newExpiresAt = null,
+        bool $clearExpiration = false,
+    ): Token {
+        return DB::transaction(function () use ($token, $note, $newExpiresAt, $clearExpiration): Token {
             $locked = Token::query()->whereKey($token->id)->lockForUpdate()->firstOrFail();
             $locked->used_count = 0;
 
-            if ($locked->status === TokenStatus::Exhausted && ($locked->expires_at === null || $locked->expires_at->isFuture())) {
-                $locked->status = TokenStatus::Active;
+            if ($clearExpiration) {
+                $locked->expires_at = null;
+            } elseif ($newExpiresAt !== null) {
+                $locked->expires_at = $newExpiresAt;
             }
+
+            $this->reconcileStatus($locked);
 
             $locked->metadata = $this->appendAuditEvent($locked->metadata, 'reset_quota', [
                 'note' => $note,
+                'new_expires_at' => $locked->expires_at?->toIso8601String(),
             ]);
             $locked->save();
 
@@ -288,6 +489,31 @@ class TokenService
 
             return $locked;
         });
+    }
+
+    /**
+     * Single source of truth for deriving non-revoked token status from expires_at and quota usage.
+     */
+    private function reconcileStatus(Token $token): bool
+    {
+        if ($token->status === TokenStatus::Revoked) {
+            return false;
+        }
+
+        $isExpired = $token->expires_at !== null && $token->expires_at->isPast();
+        $nextStatus = match (true) {
+            $isExpired => TokenStatus::Expired,
+            $token->used_count >= $token->max_uses => TokenStatus::Exhausted,
+            default => TokenStatus::Active,
+        };
+
+        if ($token->status === $nextStatus) {
+            return false;
+        }
+
+        $token->status = $nextStatus;
+
+        return true;
     }
 
     /**

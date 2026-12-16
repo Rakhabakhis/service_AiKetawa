@@ -6,6 +6,7 @@ use App\Enums\SourceTrigger;
 use App\Enums\TokenStatus;
 use App\Exceptions\TokenUnavailableException;
 use App\Models\SiteSetting;
+use App\Models\Token;
 use App\Services\Token\TokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -134,5 +135,65 @@ class TokenServiceConcurrencyTest extends TestCase
 
         $tenUseToken = $service->generate();
         $this->assertSame(10, $tenUseToken->max_uses);
+    }
+
+    public function test_reset_and_top_up_reconcile_expired_or_inconsistent_exhausted_tokens(): void
+    {
+        $service = app(TokenService::class);
+
+        // Simulate token that exhausted then passed expires_at
+        $token = $service->generate(maxUses: 1, expiresAt: now()->subHour());
+        Token::query()->whereKey($token->id)->update([
+            'used_count' => 1,
+            'status' => TokenStatus::Exhausted->value,
+        ]);
+
+        // Resetting without extending expiry must reconcile status to Expired (never stay Exhausted at 0/1)
+        $resetExpired = $service->resetQuota($token->fresh(), 'Reset tanpa perpanjang');
+        $this->assertSame(0, $resetExpired->used_count);
+        $this->assertSame(TokenStatus::Expired, $resetExpired->status);
+
+        // Resetting WITH expiry extension revives token to Active immediately
+        $revived = $service->resetQuota($resetExpired, 'Reset +2 hari', now()->addDays(2));
+        $this->assertSame(0, $revived->used_count);
+        $this->assertSame(TokenStatus::Active, $revived->status);
+        $this->assertSame($token->code, $service->verify($token->code)->code);
+
+        // Self-healing: if a DB row has status=exhausted while used_count < max_uses and valid expiry, findAndSyncExpiration heals it
+        Token::query()->whereKey($token->id)->update([
+            'used_count' => 0,
+            'status' => TokenStatus::Exhausted->value,
+            'expires_at' => now()->addDay(),
+        ]);
+        $healed = $service->findAndSyncExpiration($token->code);
+        $this->assertSame(TokenStatus::Active, $healed?->status);
+    }
+
+    public function test_default_token_expiry_defaults_to_one_day_and_respects_cms_setting(): void
+    {
+        $service = app(TokenService::class);
+
+        $defaultToken = $service->generate();
+        $this->assertNotNull($defaultToken->expires_at);
+        $this->assertTrue($defaultToken->expires_at->isBetween(now()->addHours(23), now()->addHours(25)));
+
+        SiteSetting::query()->updateOrCreate(
+            ['key' => 'token_default_expires_days'],
+            ['value' => '5'],
+        );
+        app(\App\Services\Content\SiteSettingService::class)->invalidate();
+
+        $fiveDayToken = $service->generate();
+        $this->assertNotNull($fiveDayToken->expires_at);
+        $this->assertTrue($fiveDayToken->expires_at->isBetween(now()->addDays(4)->addHours(23), now()->addDays(5)->addHour()));
+
+        SiteSetting::query()->updateOrCreate(
+            ['key' => 'token_default_expires_days'],
+            ['value' => '0'],
+        );
+        app(\App\Services\Content\SiteSettingService::class)->invalidate();
+
+        $unlimitedToken = $service->generate();
+        $this->assertNull($unlimitedToken->expires_at);
     }
 }

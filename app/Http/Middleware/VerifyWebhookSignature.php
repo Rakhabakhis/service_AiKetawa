@@ -2,19 +2,33 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Content\SiteSettingService;
 use Closure;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Validates HMAC-SHA256 webhook signatures with a timestamp window to prevent replay attacks.
+ * Validates HMAC-SHA256 webhook signatures with replay window and optional IP allowlist.
  * Signature format: hash_hmac('sha256', "{$timestamp}.{$rawBody}", $secret)
  */
 class VerifyWebhookSignature
 {
+    public function __construct(
+        private readonly SiteSettingService $settingService,
+    ) {}
+
     public function handle(Request $request, Closure $next): Response
     {
-        $secret = (string) config('aiketawa.webhook.secret');
+        $allowedIps = $this->settingService->getVasAllowedIps();
+        if ($allowedIps !== [] && ! IpUtils::checkIp((string) $request->ip(), $allowedIps)) {
+            return response()->json([
+                'message' => 'IP pengirim tidak terdaftar pada allowlist VAS.',
+                'code' => 'ip_not_allowed',
+            ], 403);
+        }
+
+        $secret = $this->settingService->getVasWebhookSecret();
         if ($secret === '') {
             return response()->json([
                 'message' => 'Webhook secret belum dikonfigurasi.',

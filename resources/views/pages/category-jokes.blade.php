@@ -80,13 +80,42 @@
         @endforeach
     </div>
 
-    {{-- Paginated Jokes Grid --}}
-    @if ($jokes->count() > 0)
+    {{-- Paginated Jokes Grid or Category Limit Gate --}}
+    @if (!empty($categoryLocked))
+        <div class="rounded-2xl border border-outline-variant/50 bg-surface-container-lowest p-6 text-center ambient-shadow sm:p-8">
+            <span class="inline-block rounded-full bg-secondary-fixed px-3 py-1 text-xs font-bold text-on-secondary-fixed">
+                Batas Kategori Gratis Tercapai
+            </span>
+            <h2 class="mt-4 font-display text-xl font-extrabold text-primary sm:text-2xl">
+                Maksimal {{ (int) ($publicCategoryQuota['limit'] ?? 2) }} Kategori Gratis untuk Pengunjung Publik
+            </h2>
+            <p class="mx-auto mt-2 max-w-lg text-sm text-on-surface-variant">
+                Anda sudah mengakses {{ (int) ($publicCategoryQuota['limit'] ?? 2) }} kategori gratis hari ini. Aktifkan paket langganan atau masukkan kode token untuk membuka kategori <strong>{{ $category->name }}</strong> dan seluruh kategori lainnya!
+            </p>
+            <div class="mt-5 flex flex-wrap justify-center gap-3">
+                <button
+                    type="button"
+                    @click="openPremiumModal('category_limit')"
+                    class="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[#E1062C] px-5 text-sm font-extrabold text-white transition hover:bg-[#b80523]"
+                >
+                    Lihat Paket Premium
+                </button>
+                <button
+                    type="button"
+                    @click="openTokenModal()"
+                    class="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-primary px-5 text-sm font-bold text-on-primary transition hover:bg-primary-container"
+                >
+                    Masukkan Kode Token
+                </button>
+            </div>
+        </div>
+    @elseif ($jokes->count() > 0)
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
             @foreach ($jokes as $joke)
                 @include('pages.partials.joke-card', [
                     'joke' => $joke,
                     'activeToken' => $activeToken,
+                    'publicJokeQuota' => $publicJokeQuota ?? null,
                     'bufferedLikes' => $bufferedLikes,
                     'categoryLabel' => $category->name,
                     'categoryUrl' => null,

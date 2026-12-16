@@ -4,6 +4,8 @@ namespace App\Services\Content;
 
 use App\Models\SiteSetting;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
+use Throwable;
 
 /**
  * Stateless service for reading and invalidating dynamic CMS site_settings.
@@ -48,9 +50,78 @@ class SiteSettingService
         return max(1, min(100, $value));
     }
 
+    public function getDefaultTokenExpiresDays(): int
+    {
+        $configured = $this->get('token_default_expires_days');
+        $fallback = (int) config('aiketawa.token.default_expires_days', 1);
+
+        $value = is_numeric($configured) ? (int) $configured : $fallback;
+
+        return max(0, min(365, $value));
+    }
+
     public function isFullTokenGated(): bool
     {
         return $this->getGlobalAccessMode() === 'full_token_gated';
+    }
+
+    public function getPublicJokeClickLimit(): int
+    {
+        $raw = $this->get('public_joke_click_limit', '2');
+        $val = is_numeric($raw) ? (int) $raw : 2;
+
+        return max(0, min(50, $val));
+    }
+
+    public function getPublicCategoryClickLimit(): int
+    {
+        $raw = $this->get('public_category_click_limit', '2');
+        $val = is_numeric($raw) ? (int) $raw : 2;
+
+        return max(0, min(20, $val));
+    }
+
+    public function getPublicJokeCountMode(): string
+    {
+        $mode = (string) $this->get('public_joke_count_mode', 'unique_jokes');
+
+        return in_array($mode, ['unique_jokes', 'every_click'], true) ? $mode : 'unique_jokes';
+    }
+
+    public function isQuizTokenRequired(): bool
+    {
+        $raw = $this->get('quiz_requires_token', '1');
+
+        return in_array(mb_strtolower((string) $raw), ['1', 'true', 'yes', 'on'], true);
+    }
+
+    /**
+     * @return array{mode: string, delay_seconds: int, frequency: string, strict: bool}
+     */
+    public function getEntryPopupConfig(): array
+    {
+        $mode = (string) $this->get('entry_popup_mode', 'premium_popup');
+        if (! in_array($mode, ['off', 'premium_popup', 'token_prompt'], true)) {
+            $mode = 'premium_popup';
+        }
+
+        $rawDelay = $this->get('entry_popup_delay_seconds', '0');
+        $delay = is_numeric($rawDelay) ? max(0, min(60, (int) $rawDelay)) : 0;
+
+        $frequency = (string) $this->get('entry_popup_frequency', 'once_per_session');
+        if (! in_array($frequency, ['once_per_session', 'once_per_day', 'always_until_token'], true)) {
+            $frequency = 'once_per_session';
+        }
+
+        $rawStrict = $this->get('entry_popup_strict', '0');
+        $strict = in_array(mb_strtolower((string) $rawStrict), ['1', 'true', 'yes', 'on'], true);
+
+        return [
+            'mode' => $mode,
+            'delay_seconds' => $delay,
+            'frequency' => $frequency,
+            'strict' => $strict,
+        ];
     }
 
     public function isAutoDailyJokesEnabled(): bool
@@ -74,6 +145,127 @@ class SiteSettingService
         return in_array($mode, ['rotate_one', 'first_category', 'all_categories', 'none'], true)
             ? $mode
             : 'rotate_one';
+    }
+
+    public function isVasMagicLinkAutoLoginEnabled(): bool
+    {
+        $raw = $this->get('vas_magic_link_auto_login_enabled', '1');
+
+        return in_array(mb_strtolower((string) $raw), ['1', 'true', 'yes', 'on'], true);
+    }
+
+    public function hasCmsVasWebhookSecret(): bool
+    {
+        return filled($this->get('vas_webhook_secret'));
+    }
+
+    public function getVasWebhookSecret(): string
+    {
+        $encrypted = $this->get('vas_webhook_secret');
+        if (filled($encrypted)) {
+            try {
+                $decrypted = Crypt::decryptString((string) $encrypted);
+                if ($decrypted !== '') {
+                    return $decrypted;
+                }
+            } catch (Throwable) {
+                // Fall back to .env secret if encrypted payload cannot be decrypted.
+            }
+        }
+
+        return (string) config('aiketawa.webhook.secret', '');
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function getVasAllowedIps(): array
+    {
+        $raw = (string) ($this->get('vas_allowed_ips') ?: config('aiketawa.webhook.allowed_ips', ''));
+        if (trim($raw) === '') {
+            return [];
+        }
+
+        return array_values(array_filter(array_map(
+            static fn (string $ip): string => trim($ip),
+            preg_split('/[\r\n,]+/', $raw) ?: [],
+        )));
+    }
+
+    public function getVasCallbackUrl(): ?string
+    {
+        $url = trim((string) $this->get('vas_callback_url', ''));
+
+        return $url !== '' ? $url : null;
+    }
+
+    /**
+     * @return array{
+     *     title: string,
+     *     subtitle: string,
+     *     benefits: list<string>,
+     *     badge_text: string,
+     *     mascot_url: string,
+     *     price: string,
+     *     period: string,
+     *     billing_note: string,
+     *     cta_label: string,
+     *     terms_label: string
+     * }
+     */
+    public function getPremiumPopupConfig(): array
+    {
+        $defaultBenefits = [
+            'Akses ribuan jokes premium',
+            'AI lebih cerdas, lebih personal',
+            'Konten eksklusif setiap hari',
+            'Bebas iklan',
+            'Tantangan dan kuis lucu',
+        ];
+
+        $rawBenefits = trim((string) $this->get('premium_popup_benefits', ''));
+        $benefits = $rawBenefits !== ''
+            ? array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $rawBenefits) ?: [])))
+            : $defaultBenefits;
+
+        if ($benefits === []) {
+            $benefits = $defaultBenefits;
+        }
+
+        $mascotPath = $this->get('premium_popup_mascot_path');
+        $mascotUrl = (filled($mascotPath) && \Illuminate\Support\Facades\Storage::disk('public')->exists((string) $mascotPath))
+            ? \Illuminate\Support\Facades\Storage::disk('public')->url((string) $mascotPath)
+            : asset('images/premium-mascot.jpg');
+
+        return [
+            'title' => trim((string) $this->get('premium_popup_title', '')) ?: 'Fitur Premium',
+            'subtitle' => trim((string) $this->get('premium_popup_subtitle', '')) ?: 'Nikmati lebih banyak tawa dengan AI Ketawa Premium!',
+            'benefits' => array_slice($benefits, 0, 8),
+            'badge_text' => trim((string) $this->get('premium_popup_badge_text', '')) ?: 'Lebih banyak jokes, lebih banyak tawa!',
+            'mascot_url' => $mascotUrl,
+            'price' => trim((string) $this->get('premium_popup_price', '')) ?: 'Rp2.000',
+            'period' => trim((string) $this->get('premium_popup_period', '')) ?: '/ 2 hari',
+            'billing_note' => trim((string) $this->get('premium_popup_billing_note', '')) ?: 'Langganan mudah melalui pulsa Telkomsel (DCB)',
+            'cta_label' => trim((string) $this->get('premium_popup_cta_label', '')) ?: 'Aktifkan Sekarang',
+            'terms_label' => trim((string) $this->get('premium_popup_terms_label', '')) ?: 'Lihat detail harga & ketentuan >',
+        ];
+    }
+
+    /**
+     * @return array{enabled: bool, badge: string, title: string, description: string, cta_label: string}
+     */
+    public function getLeaderboardPromoConfig(): array
+    {
+        $rawEnabled = $this->get('leaderboard_promo_enabled', '1');
+        $enabled = in_array(mb_strtolower((string) $rawEnabled), ['1', 'true', 'yes', 'on'], true);
+
+        return [
+            'enabled' => $enabled,
+            'badge' => trim((string) $this->get('leaderboard_promo_badge', '')) ?: '🏆 Edisi Spesial Bulan Ini',
+            'title' => trim((string) $this->get('leaderboard_promo_title', '')) ?: 'Kejar Top 10 & Raih Kejutan Menarik dari AI Ketawa × Telkomsel!',
+            'description' => trim((string) $this->get('leaderboard_promo_description', '')) ?: 'Aktifkan paket untuk ikut kumpulkan poin dari setiap Tanya AI dan Kuis seru.',
+            'cta_label' => trim((string) $this->get('leaderboard_promo_cta_label', '')) ?: 'Aktifkan Paket Sekarang',
+        ];
     }
 
     public function getSystemPrompt(): string

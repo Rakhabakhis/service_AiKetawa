@@ -28,7 +28,7 @@ class Dashboard extends BaseDashboard
 
     public int $newMaxUses = 3;
 
-    public ?int $newExpiresInDays = null;
+    public ?int $newExpiresInDays = 1;
 
     public function getHeading(): string|Htmlable
     {
@@ -48,7 +48,8 @@ class Dashboard extends BaseDashboard
         $this->resetValidation();
         $this->newSourceTrigger = SourceTrigger::Manual->value;
         $this->newMaxUses = $settingService->getDefaultTokenMaxUses();
-        $this->newExpiresInDays = null;
+        $defaultDays = $settingService->getDefaultTokenExpiresDays();
+        $this->newExpiresInDays = $defaultDays > 0 ? $defaultDays : null;
         $this->showGenerateModal = true;
     }
 
@@ -72,6 +73,7 @@ class Dashboard extends BaseDashboard
             sourceTrigger: SourceTrigger::from($this->newSourceTrigger),
             expiresAt: $expiresAt,
             metadata: ['created_via' => 'dashboard_quick_action'],
+            useDefaultExpiry: false,
         );
 
         $this->showGenerateModal = false;

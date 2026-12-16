@@ -26,7 +26,7 @@ class JokeLikeController extends Controller
             ], 404);
         }
 
-        if ($joke->access_level === AccessLevel::TokenActive && $this->tokenSessionService->resolveActiveToken($request) === null) {
+        if ($joke->access_level === AccessLevel::TokenActive && $this->tokenSessionService->resolveNonExpiredToken($request) === null) {
             return response()->json([
                 'message' => 'Konten ini khusus pemilik token aktif.',
                 'code' => 'token_required',

@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\VerifyTurnstile;
 use App\Http\Requests\VerifyTokenRequest;
 use App\Models\Token;
+use App\Services\Ai\AiGenerationHistoryService;
+use App\Services\Leaderboard\LeaderboardService;
 use App\Services\Token\TokenService;
 use App\Services\Token\TokenSessionService;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +20,8 @@ class TokenAuthController extends Controller
     public function __construct(
         private readonly TokenService $tokenService,
         private readonly TokenSessionService $tokenSessionService,
+        private readonly AiGenerationHistoryService $historyService,
+        private readonly LeaderboardService $leaderboardService,
     ) {}
 
     public function verify(VerifyTokenRequest $request): JsonResponse
@@ -35,6 +39,8 @@ class TokenAuthController extends Controller
                     'valid' => true,
                     'message' => 'Token aktif dan siap digunakan.',
                     'token' => $this->formatTokenPayload($token),
+                    'ai_history' => $this->historyService->list($token),
+                    'leaderboard_summary' => $this->leaderboardService->getSubscriberSummary($token->subscriber_hash),
                 ])
                 ->withCookie($cookie);
         } catch (TokenUnavailableException $e) {
@@ -74,6 +80,8 @@ class TokenAuthController extends Controller
         return response()->json([
             'authenticated' => true,
             'token' => $this->formatTokenPayload($token),
+            'ai_history' => $this->historyService->list($token),
+            'leaderboard_summary' => $this->leaderboardService->getSubscriberSummary($token->subscriber_hash),
         ]);
     }
 
@@ -98,6 +106,7 @@ class TokenAuthController extends Controller
             'max_uses' => $token->max_uses,
             'used_count' => $token->used_count,
             'remaining_uses' => $token->remainingUses(),
+            'subscriber_label' => $token->subscriber_label,
             'expires_at' => $token->expires_at?->toIso8601String(),
         ];
     }

@@ -11,13 +11,26 @@
     @if ($isLocked)
         <div class="rounded-2xl border border-outline-variant/50 bg-surface-container-lowest p-6 ambient-shadow">
             <span class="inline-block rounded-full bg-secondary-fixed px-3 py-1 text-xs font-bold text-on-secondary-fixed">
-                Konten Eksklusif Pemilik Token
+                {{ !empty($publicLimitReached) ? 'Batas Baca Gratis Publik Tercapai' : 'Konten Eksklusif Pemilik Token' }}
             </span>
-            <h1 class="mt-4 font-display text-2xl font-extrabold text-primary">Jokes Khusus Pemilik Token Aktif</h1>
+            <h1 class="mt-4 font-display text-2xl font-extrabold text-primary">
+                {{ !empty($publicLimitReached) ? 'Kuota Baca Gratis Kamu Sudah Habis' : 'Jokes Khusus Pemilik Token Aktif' }}
+            </h1>
             <p class="mt-2 text-sm text-on-surface-variant">
-                Masukkan kode token aktif untuk membaca jokes ini. Tenang, membuka konten ini <strong>tidak memotong kuota AI</strong> Anda.
+                @if (!empty($publicLimitReached))
+                    Pengunjung publik dibatasi maksimal {{ (int) ($publicJokeQuota['limit'] ?? 2) }}× baca jokes gratis per hari. Aktifkan paket langganan atau masukkan kode token aktif untuk akses tanpa batas!
+                @else
+                    Masukkan kode token aktif untuk membaca jokes ini. Tenang, membuka konten ini <strong>tidak memotong kuota AI</strong> Anda.
+                @endif
             </p>
             <div class="mt-5 flex flex-wrap gap-3">
+                <button
+                    type="button"
+                    @click="openPremiumModal({{ !empty($publicLimitReached) ? "'joke_limit'" : "'token_only'" }})"
+                    class="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[#E1062C] px-5 text-sm font-extrabold text-white transition hover:bg-[#b80523]"
+                >
+                    Lihat Paket Premium
+                </button>
                 <button
                     type="button"
                     @click="openTokenModal()"

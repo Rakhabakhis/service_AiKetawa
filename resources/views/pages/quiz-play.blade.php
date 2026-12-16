@@ -18,9 +18,16 @@
                 <p class="mt-2 text-sm text-on-surface-variant">{{ $quiz['description'] }}</p>
             @endif
             <p class="mt-3 text-sm font-medium text-on-surface-variant">
-                Masukkan kode token aktif untuk memainkan kuis ini. Bermain kuis <strong>tidak memotong kuota generate AI</strong> Anda.
+                Aktifkan paket atau masukkan kode token aktif untuk memainkan kuis ini &amp; meraih poin Leaderboard. Bermain kuis <strong>tidak memotong kuota generate AI</strong> Anda.
             </p>
             <div class="mt-5 flex flex-wrap gap-3">
+                <button
+                    type="button"
+                    @click="openPremiumModal('quiz_locked')"
+                    class="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[#E1062C] px-5 text-sm font-extrabold text-white hover:bg-[#b80523]"
+                >
+                    Aktifkan Paket Premium
+                </button>
                 <button
                     type="button"
                     @click="openTokenModal()"
@@ -101,6 +108,12 @@
                     <h2 class="mt-3 font-display text-2xl font-extrabold text-primary" x-text="finalResult.title"></h2>
                     <p class="mt-2 text-sm leading-relaxed text-on-surface-variant" x-show="finalResult.description" x-text="finalResult.description"></p>
                     <p class="mt-3 rounded-xl border border-outline-variant/50 bg-white p-3.5 text-sm font-bold text-on-surface" x-show="finalResult.punchline" x-text="finalResult.punchline"></p>
+                    <p
+                        x-show="pointsNotice"
+                        x-cloak
+                        x-text="pointsNotice"
+                        class="mt-3 inline-flex items-center gap-1.5 rounded-full bg-pastel-mint px-3 py-1 text-xs font-extrabold text-green-900"
+                    ></p>
 
                     <div class="mt-5 flex flex-col gap-2.5 sm:flex-row">
                         <a

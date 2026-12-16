@@ -6,8 +6,25 @@
         'max_uses' => $activeToken->max_uses,
         'used_count' => $activeToken->used_count,
         'remaining_uses' => $activeToken->remainingUses(),
+        'subscriber_label' => $activeToken->subscriber_label,
         'expires_at' => $activeToken->expires_at?->toIso8601String(),
     ] : null;
+
+    $initialAiHistory = $activeToken
+        ? app(\App\Services\Ai\AiGenerationHistoryService::class)->list($activeToken)
+        : [];
+
+    $initialLeaderboardSummary = ($activeToken && filled($activeToken->subscriber_hash))
+        ? app(\App\Services\Leaderboard\LeaderboardService::class)->getSubscriberSummary($activeToken->subscriber_hash)
+        : null;
+
+    $settingSvc = app(\App\Services\Content\SiteSettingService::class);
+    $entryPopupConfig = $settingSvc->getEntryPopupConfig();
+    $premiumConfig = $settingSvc->getPremiumPopupConfig();
+    $publicQuotaData = ($publicJokeQuota ?? null)
+        ?? ($activeToken ? null : app(\App\Services\Content\PublicJokeQuotaService::class)->status(request()));
+    $publicCatQuotaData = ($publicCategoryQuota ?? null)
+        ?? ($activeToken ? null : app(\App\Services\Content\PublicJokeQuotaService::class)->categoryStatus(request()));
 @endphp
 <!DOCTYPE html>
 <html lang="id" class="scroll-smooth">
@@ -30,6 +47,11 @@
     class="min-h-dvh flex flex-col bg-background text-on-background font-sans antialiased selection:bg-secondary-container selection:text-on-secondary-fixed"
     x-data="aiKetawaApp({
         token: @js($tokenPayload),
+        aiHistory: @js($initialAiHistory),
+        leaderboardSummary: @js($initialLeaderboardSummary),
+        entryPopup: @js($entryPopupConfig),
+        publicJokeQuota: @js($publicQuotaData),
+        publicCategoryQuota: @js($publicCatQuotaData),
         promptMaxLength: {{ (int) config('aiketawa.ai.prompt_max_length', 300) }},
         packageActivationUrl: @js($packageInfo['activation_url'] ?? route('faq'))
     })"
@@ -104,6 +126,14 @@
     </header>
 
     <main class="flex-1">
+        @if (request()->query('token_link_error') === '1' && ! request()->routeIs('token.gate'))
+            <div class="mx-auto max-w-6xl px-4 pt-4 sm:px-6">
+                <div class="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800 shadow-xs sm:text-sm">
+                    Link akses token tidak valid, kuota sudah habis, atau sudah kedaluwarsa. Klik <strong>Cek Status</strong> untuk memasukkan kode token baru.
+                </div>
+            </div>
+        @endif
+
         @yield('content')
     </main>
 
@@ -207,9 +237,10 @@
     {{-- Modal Input Kode Token --}}
     <dialog
         x-ref="tokenDialog"
-        closedby="any"
+        :closedby="(entryPopup?.strict && !token) ? 'none' : 'any'"
+        @cancel.prevent="if (!(entryPopup?.strict && !token)) { closeTokenModal(); }"
         aria-labelledby="token-modal-title"
-        class="m-auto w-[min(92vw,28rem)] rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-6 text-on-surface shadow-xl"
+        class="m-auto w-[min(92vw,28rem)] rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-6 text-on-surface shadow-xl backdrop:bg-[#0B2161]/70 backdrop:backdrop-blur-xs"
     >
         <div class="flex items-start justify-between gap-4">
             <div>
@@ -218,6 +249,7 @@
             </div>
             <button
                 type="button"
+                x-show="!(entryPopup?.strict && !token)"
                 @click="closeTokenModal()"
                 aria-label="Tutup dialog"
                 class="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-outline-variant/60 bg-surface-container-low font-bold text-on-surface hover:bg-surface-container"
@@ -268,6 +300,125 @@
                 </a>
             </div>
         </form>
+
+        <div class="mt-4 border-t border-outline-variant/30 pt-3 text-center">
+            <button
+                type="button"
+                @click="closeTokenModal(); openPremiumModal();"
+                class="cursor-pointer text-xs font-bold text-primary hover:underline"
+            >
+                Belum punya token? Lihat Fitur Premium &amp; Paket →
+            </button>
+        </div>
+    </dialog>
+
+    {{-- Modal Popup Fitur Premium (Sesuai Desain Royal Navy + White Pricing Card) --}}
+    <dialog
+        x-ref="premiumDialog"
+        :closedby="(entryPopup?.strict && !token) ? 'none' : 'any'"
+        @cancel.prevent="if (!(entryPopup?.strict && !token)) { closePremiumModal(); }"
+        aria-labelledby="premium-modal-title"
+        class="m-auto w-[min(94vw,25rem)] overflow-hidden rounded-3xl border border-white/15 bg-[#0B2161] p-5 text-white shadow-2xl backdrop:bg-[#0B2161]/75 backdrop:backdrop-blur-xs"
+    >
+        <div class="relative">
+            <button
+                type="button"
+                x-show="!(entryPopup?.strict && !token)"
+                @click="closePremiumModal()"
+                aria-label="Tutup penawaran premium"
+                class="absolute -top-1 -right-1 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/15 text-base font-bold text-white transition hover:bg-white/25"
+            >
+                &times;
+            </button>
+
+            <div class="flex items-center gap-2 pr-8">
+                <span class="text-xl" aria-hidden="true">👑</span>
+                <h2 id="premium-modal-title" class="font-display text-2xl font-extrabold tracking-tight text-[#FED01B]">
+                    {{ $premiumConfig['title'] }}
+                </h2>
+            </div>
+
+            <p class="mt-1.5 text-sm leading-snug text-blue-100">
+                {{ $premiumConfig['subtitle'] }}
+            </p>
+
+            {{-- Konteks Pemicu (Batas Klik Publik / Kategori / Kuis Terkunci) --}}
+            <template x-if="premiumReason === 'joke_limit'">
+                <div class="mt-3 rounded-xl border border-[#FED01B]/50 bg-[#FED01B]/15 px-3 py-2 text-xs font-semibold text-[#FFE083]">
+                    Kuota baca gratis publik sudah habis. Aktifkan paket atau masukkan token untuk baca semua jokes sepuasnya!
+                </div>
+            </template>
+            <template x-if="premiumReason === 'category_limit'">
+                <div class="mt-3 rounded-xl border border-[#FED01B]/50 bg-[#FED01B]/15 px-3 py-2 text-xs font-semibold text-[#FFE083]">
+                    Batas kategori gratis publik sudah tercapai. Aktifkan paket atau masukkan token untuk membuka semua kategori jokes!
+                </div>
+            </template>
+            <template x-if="premiumReason === 'quiz_locked'">
+                <div class="mt-3 rounded-xl border border-[#FED01B]/50 bg-[#FED01B]/15 px-3 py-2 text-xs font-semibold text-[#FFE083]">
+                    Kuis interaktif &amp; poin Leaderboard khusus untuk pemilik paket / token aktif!
+                </div>
+            </template>
+
+            {{-- Daftar Benefit --}}
+            <ul class="mt-4 space-y-2.5 text-xs font-medium text-white sm:text-sm">
+                @foreach ($premiumConfig['benefits'] as $benefit)
+                    <li class="flex items-center gap-2.5">
+                        <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#FED01B] text-[#0B2161]">
+                            <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/>
+                            </svg>
+                        </span>
+                        <span>{{ $benefit }}</span>
+                    </li>
+                @endforeach
+            </ul>
+
+            {{-- Speech Bubble Kuning + Maskot Lokal --}}
+            <div class="mt-4 flex items-center justify-between gap-2">
+                <div class="-rotate-2 rounded-2xl bg-[#FED01B] px-3.5 py-2 text-center text-xs font-extrabold leading-tight text-[#131b2e] shadow-md">
+                    {{ $premiumConfig['badge_text'] }}
+                </div>
+                <img
+                    src="{{ $premiumConfig['mascot_url'] }}"
+                    alt="Maskot AI Ketawa"
+                    class="h-24 w-24 shrink-0 rounded-2xl object-contain mix-blend-lighten select-none"
+                    loading="lazy"
+                >
+            </div>
+
+            {{-- Kartu Harga Putih --}}
+            <div class="mt-2 rounded-2xl bg-white p-4 text-center text-[#131b2e] shadow-lg">
+                <p class="text-xs font-semibold text-[#444651]">Paket Berlangganan</p>
+                <div class="mt-1 flex items-baseline justify-center gap-1">
+                    <span class="font-display text-3xl font-extrabold tracking-tight text-[#131b2e]">{{ $premiumConfig['price'] }}</span>
+                    <span class="text-xs font-semibold text-[#444651]">{{ $premiumConfig['period'] }}</span>
+                </div>
+                <p class="mt-1 text-[11px] text-[#757682]">{{ $premiumConfig['billing_note'] }}</p>
+
+                <a
+                    :href="packageActivationUrl"
+                    @click="window.trackAiKetawaEvent('premium_popup_activate_clicked')"
+                    class="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-[#E1062C] px-5 font-display text-sm font-extrabold text-white shadow-md transition hover:bg-[#b80523] active:scale-95"
+                >
+                    {{ $premiumConfig['cta_label'] }}
+                </a>
+
+                <a
+                    href="{{ route('faq') }}"
+                    class="mt-2.5 inline-block text-xs font-semibold text-[#444651] hover:text-[#0B2161] hover:underline"
+                >
+                    {{ $premiumConfig['terms_label'] }}
+                </a>
+            </div>
+
+            <button
+                type="button"
+                @click="closePremiumModal(); openTokenModal();"
+                class="mt-3 w-full cursor-pointer text-center text-xs font-bold text-[#FED01B] hover:underline"
+            >
+                Sudah punya kode token? Masukkan di sini →
+            </button>
+        </div>
     </dialog>
 
     {{-- Modal Cek Status Token --}}
@@ -305,10 +456,90 @@
                         </div>
                         <div>
                             <span class="block text-xs text-on-surface-variant">Masa Berlaku</span>
-                            <span class="font-semibold text-on-surface" x-text="token.expires_at ? new Date(token.expires_at).toLocaleDateString('id-ID') : 'Tanpa batas'"></span>
+                            <span class="font-semibold text-on-surface text-xs sm:text-sm" x-text="formatExpiry(token.expires_at)"></span>
                         </div>
                     </div>
+
+                    <template x-if="token.subscriber_label">
+                        <div class="mt-3 flex items-center justify-between border-t border-outline-variant/30 pt-2.5 text-xs">
+                            <span class="text-on-surface-variant">Nickname Leaderboard</span>
+                            <span class="font-bold text-primary" x-text="leaderboardSummary?.display_name ?? 'Aktif'"></span>
+                        </div>
+                    </template>
                 </div>
+
+                {{-- Ringkasan Leaderboard & Editor Nickname --}}
+                <template x-if="leaderboardSummary">
+                    <div class="space-y-2.5 rounded-xl border border-secondary-container/70 bg-secondary-fixed/40 p-3.5 text-xs">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <span class="block font-bold text-on-secondary-fixed" x-text="leaderboardSummary.display_name"></span>
+                                <span class="text-on-surface-variant" x-text="`${leaderboardSummary.ai_prompts_count} AI • ${leaderboardSummary.quizzes_completed_count} Kuis`"></span>
+                            </div>
+                            <div class="text-right tabular-nums">
+                                <span class="block text-base font-extrabold text-primary" x-text="`#${leaderboardSummary.rank}`"></span>
+                                <span class="font-bold text-on-secondary-fixed" x-text="`${leaderboardSummary.total_points} poin`"></span>
+                            </div>
+                        </div>
+
+                        <form @submit.prevent="saveNickname()" class="flex items-center gap-2 border-t border-secondary-container/40 pt-2.5">
+                            <input
+                                type="text"
+                                x-model="nicknameInput"
+                                maxlength="20"
+                                placeholder="Ubah nickname (3–20 huruf)"
+                                class="min-h-8 flex-1 rounded-lg border border-outline-variant/70 bg-white px-2.5 text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+                            >
+                            <button
+                                type="submit"
+                                :disabled="savingNickname"
+                                class="inline-flex min-h-8 cursor-pointer items-center rounded-lg bg-primary px-3 text-[11px] font-bold text-white hover:bg-primary-container disabled:opacity-60"
+                            >
+                                <span x-show="!savingNickname">Simpan</span>
+                                <span x-show="savingNickname">...</span>
+                            </button>
+                        </form>
+                        <p x-show="nicknameMessage" x-text="nicknameMessage" class="text-[11px] font-semibold" :class="nicknameError ? 'text-rose-700' : 'text-green-800'"></p>
+                    </div>
+                </template>
+
+                {{-- Riwayat Jokes AI dari Redis (Lintas Token per Subscriber) --}}
+                <template x-if="aiHistory.length > 0">
+                    <div class="rounded-xl border border-outline-variant/50 bg-surface-container-low/60 p-3">
+                        <div class="mb-2 flex items-center justify-between">
+                            <span class="text-xs font-bold text-on-surface">Riwayat Jokes AI (<span x-text="aiHistory.length"></span>)</span>
+                            <span class="text-[11px] text-on-surface-variant">Tersimpan otomatis</span>
+                        </div>
+                        <div class="max-h-48 space-y-2 overflow-y-auto pr-1">
+                            <template x-for="item in aiHistory" :key="item.id">
+                                <div class="rounded-lg border border-outline-variant/40 bg-white p-2.5 text-xs">
+                                    <div class="mb-1 flex items-center justify-between gap-2">
+                                        <span class="truncate font-bold text-primary" x-text="item.prompt"></span>
+                                        <span class="shrink-0 rounded bg-surface-container px-1.5 py-0.5 text-[10px] font-semibold text-on-surface-variant" x-text="item.category || 'Umum'"></span>
+                                    </div>
+                                    <p class="line-clamp-2 text-on-surface-variant leading-relaxed" x-text="item.joke"></p>
+                                    <div class="mt-2 flex items-center justify-end gap-2">
+                                        <a
+                                            :href="whatsappShareUrl(item.joke)"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="font-bold text-primary hover:underline"
+                                        >
+                                            Bagikan WA
+                                        </a>
+                                        <button
+                                            type="button"
+                                            @click="openHistoryItem(item)"
+                                            class="cursor-pointer rounded-md bg-primary-fixed px-2 py-0.5 font-bold text-primary hover:brightness-95"
+                                        >
+                                            Buka
+                                        </button>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </template>
 
                 <div class="flex flex-col gap-2.5 sm:flex-row">
                     <button

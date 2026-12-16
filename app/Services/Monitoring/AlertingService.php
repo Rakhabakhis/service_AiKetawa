@@ -16,9 +16,25 @@ class AlertingService
      */
     public function notifyAiOutage(string $title, string $details, array $context = []): void
     {
+        $this->dispatchAlert('alert:ai_outage', $title, $details, $context);
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     */
+    public function notifySecurityEvent(string $eventKey, string $title, string $details, array $context = []): void
+    {
+        $this->dispatchAlert("alert:security:{$eventKey}", $title, $details, $context);
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     */
+    private function dispatchAlert(string $cacheKey, string $title, string $details, array $context = []): void
+    {
         $throttleSeconds = (int) config('aiketawa.alerting.throttle_seconds', 300);
 
-        if (! Cache::add('alert:ai_outage', 1, $throttleSeconds)) {
+        if (! Cache::add($cacheKey, 1, $throttleSeconds)) {
             return;
         }
 

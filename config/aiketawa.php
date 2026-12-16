@@ -28,6 +28,7 @@ return [
     */
     'token' => [
         'default_max_uses' => (int) env('TOKEN_DEFAULT_MAX_USES', 3),
+        'default_expires_days' => (int) env('TOKEN_DEFAULT_EXPIRES_DAYS', 1),
         'code_length' => (int) env('TOKEN_CODE_LENGTH', 10),
         'alphabet' => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
         'lock_ttl_seconds' => (int) env('TOKEN_LOCK_TTL_SECONDS', 40),
@@ -79,6 +80,23 @@ return [
                 'base_url' => env('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
             ],
         ],
+        'history' => [
+            'max_items' => (int) env('AI_HISTORY_MAX_ITEMS', 15),
+            'ttl_days' => (int) env('AI_HISTORY_TTL_DAYS', 14),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Leaderboard & Subscriber Points
+    |--------------------------------------------------------------------------
+    */
+    'leaderboard' => [
+        'enabled' => (bool) env('LEADERBOARD_ENABLED', true),
+        'points_per_ai_joke' => (int) env('LEADERBOARD_POINTS_AI_JOKE', 10),
+        'points_per_token_issue' => (int) env('LEADERBOARD_POINTS_TOKEN_ISSUE', 25),
+        'points_per_quiz' => (int) env('LEADERBOARD_POINTS_QUIZ', 15),
+        'top_limit' => (int) env('LEADERBOARD_TOP_LIMIT', 10),
     ],
 
     /*

@@ -62,7 +62,7 @@
                         <input
                             type="text"
                             wire:model="filterSearch"
-                            placeholder="KTW... / ref_..."
+                            placeholder="KTW... / ref_... / SHDC-... / Trigger"
                             class="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono text-[#0f172a] placeholder:text-slate-400 focus:border-[#035388] focus:ring-1 focus:ring-[#035388] focus:outline-none"
                         >
                     </div>
@@ -150,7 +150,7 @@
                 {{-- Schema Bar Ala Formula Bar Google Sheets --}}
                 <div class="flex items-center gap-2 overflow-x-auto border-b border-amber-200/70 bg-amber-50/85 px-4 py-1 font-mono text-[10px] font-semibold text-amber-800">
                     <span class="rounded border border-amber-300/80 bg-white/80 px-1.5 py-0.5 text-[9.5px] font-extrabold italic text-amber-900">fx</span>
-                    <span class="whitespace-nowrap">kode_token &nbsp; source_trigger &nbsp; used_count &nbsp; max_uses &nbsp; remaining &nbsp; status &nbsp; reference_id &nbsp; expires_at &nbsp; last_used_at &nbsp; created_at &nbsp; aksi</span>
+                    <span class="whitespace-nowrap">kode_token &nbsp; source_trigger &nbsp; used_count &nbsp; max_uses &nbsp; remaining &nbsp; status &nbsp; reference_id &nbsp; subscriber_label &nbsp; vas_trigger_code &nbsp; expires_at &nbsp; last_used_at &nbsp; created_at &nbsp; aksi</span>
                 </div>
 
                 {{-- Filament Spreadsheet Table --}}

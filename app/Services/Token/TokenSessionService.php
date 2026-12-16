@@ -49,6 +49,26 @@ class TokenSessionService
         return $token;
     }
 
+    /**
+     * Resolves any non-expired, non-revoked token in the current session
+     * (Active OR Exhausted AI quota while still within expires_at validity).
+     */
+    public function resolveNonExpiredToken(Request $request): ?Token
+    {
+        $code = $this->getCodeFromRequest($request);
+        if ($code === null) {
+            return null;
+        }
+
+        $token = $this->tokenService->findAndSyncExpiration($code);
+
+        if (! $token || ! in_array($token->status, [TokenStatus::Active, TokenStatus::Exhausted], true)) {
+            return null;
+        }
+
+        return $token;
+    }
+
     public function makeCookie(string $rawCode, ?Request $request = null): Cookie
     {
         $normalized = $this->tokenService->normalizeCode($rawCode);

@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Web;
 use App\Filament\Pages\HomepageSettingsPage;
 use App\Http\Controllers\Controller;
 use App\Services\Content\PublicContentCacheService;
+use App\Services\Content\PublicJokeQuotaService;
 use App\Services\Content\SiteSettingService;
+use App\Services\Leaderboard\LeaderboardService;
 use App\Services\Token\TokenSessionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -17,6 +19,8 @@ class LandingController extends Controller
         private readonly SiteSettingService $settingService,
         private readonly PublicContentCacheService $cacheService,
         private readonly TokenSessionService $tokenSessionService,
+        private readonly LeaderboardService $leaderboardService,
+        private readonly PublicJokeQuotaService $publicJokeQuotaService,
     ) {}
 
     public function index(Request $request): View
@@ -26,7 +30,7 @@ class LandingController extends Controller
         $dailyJokes = $this->cacheService->getDailyAndFavoriteJokes();
         $quizzes = $this->cacheService->getPublishedQuizzes(publicOnly: false);
 
-        $activeToken = $this->tokenSessionService->resolveActiveToken($request);
+        $activeToken = $this->tokenSessionService->resolveNonExpiredToken($request);
         $packageInfo = json_decode((string) $this->settingService->get('package_info', '{}'), true) ?: [];
         $heroImagePath = $this->settingService->get('hero_image_path');
         $heroImageUrl = (filled($heroImagePath) && Storage::disk('public')->exists($heroImagePath))
@@ -39,6 +43,34 @@ class LandingController extends Controller
         $rawOverlayOpacity = $this->settingService->get('hero_overlay_opacity', '75');
         $overlayPercent = is_numeric($rawOverlayOpacity) ? max(0, min(95, (int) $rawOverlayOpacity)) : 75;
 
+        $leaderboardPeriod = $this->leaderboardService->currentPeriodKey();
+        $leaderboardEntries = $this->leaderboardService->getTopLeaderboard(
+            limit: (int) config('aiketawa.leaderboard.top_limit', 10),
+            periodKey: $leaderboardPeriod,
+            viewerSubscriberHash: $activeToken?->subscriber_hash,
+        );
+        $myLeaderboardRank = $this->leaderboardService->getSubscriberSummary($activeToken?->subscriber_hash, $leaderboardPeriod);
+        $defaultCategoryId = null;
+        foreach ($categories as $cat) {
+            $cid = (int) ($cat['id'] ?? 0);
+            if (! empty($categoryJokesFeed[$cid]['jokes'])) {
+                $defaultCategoryId = $cid;
+                break;
+            }
+        }
+        if ($defaultCategoryId === null && ! empty($categories)) {
+            $defaultCategoryId = (int) ($categories[0]['id'] ?? 0) ?: null;
+        }
+
+        if ($activeToken === null) {
+            $visitor = $this->publicJokeQuotaService->resolveOrCreateVisitorId($request);
+            if ($visitor['cookie'] !== null) {
+                \Illuminate\Support\Facades\Cookie::queue($visitor['cookie']);
+            }
+        }
+        $publicJokeQuota = $activeToken ? null : $this->publicJokeQuotaService->status($request);
+        $publicCategoryQuota = $activeToken ? null : $this->publicJokeQuotaService->ensureInitialCategory($request, $defaultCategoryId);
+
         return view('pages.home', [
             'categories' => $categories,
             'categoryJokesFeed' => $categoryJokesFeed,
@@ -46,7 +78,16 @@ class LandingController extends Controller
             'favoriteJokes' => $dailyJokes['favorites'],
             'quizzes' => $quizzes,
             'activeToken' => $activeToken,
+            'publicJokeQuota' => $publicJokeQuota,
+            'publicCategoryQuota' => $publicCategoryQuota,
+            'quizRequiresToken' => $this->settingService->isQuizTokenRequired(),
             'packageInfo' => $packageInfo,
+            'leaderboardEnabled' => $this->leaderboardService->isEnabled(),
+            'leaderboardPeriod' => $leaderboardPeriod,
+            'leaderboardParticipants' => $this->leaderboardService->getTotalParticipants($leaderboardPeriod),
+            'leaderboardPromo' => $this->settingService->getLeaderboardPromoConfig(),
+            'leaderboardEntries' => $leaderboardEntries,
+            'myLeaderboardRank' => $myLeaderboardRank,
             'heroConfig' => [
                 'image_url' => $heroImageUrl,
                 'image_opacity' => number_format($imgOpacityPercent / 100, 2, '.', ''),
@@ -64,7 +105,7 @@ class LandingController extends Controller
     {
         $faqItems = json_decode((string) $this->settingService->get('faq_content', '[]'), true) ?: [];
         $packageInfo = json_decode((string) $this->settingService->get('package_info', '{}'), true) ?: [];
-        $activeToken = $this->tokenSessionService->resolveActiveToken($request);
+        $activeToken = $this->tokenSessionService->resolveNonExpiredToken($request);
 
         return view('pages.faq', [
             'faqItems' => $faqItems,

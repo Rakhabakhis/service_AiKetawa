@@ -6,6 +6,7 @@ use App\DTOs\AiJokeResult;
 use App\Enums\AccessLevel;
 use App\Enums\SourceTrigger;
 use App\Enums\TokenStatus;
+use App\Filament\Pages\Auth\AdminLogin;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\HomepageSettingsPage;
 use App\Filament\Pages\SiteAndAiSettingsPage;
@@ -16,11 +17,18 @@ use App\Filament\Resources\Categories\Pages\ListCategories;
 use App\Filament\Resources\StaticJokes\Pages\ListStaticJokes;
 use App\Filament\Resources\StaticJokes\StaticJokeResource;
 use App\Models\AiApiKey;
+use App\Notifications\SystemHealthAlertNotification;
 use App\Services\Ai\Providers\GeminiProvider;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use App\Filament\Resources\TokenLogs\Pages\ListTokenLogs;
 use App\Filament\Resources\TokenLogs\TokenLogResource;
 use App\Filament\Resources\Tokens\Pages\ManageTokens;
 use App\Filament\Resources\Tokens\TokenResource;
+use App\Filament\Resources\VasTriggers\Pages\ManageVasTriggers;
+use App\Filament\Resources\VasTriggers\VasTriggerResource;
 use App\Filament\Widgets\AiProviderPerformanceChart;
 use App\Filament\Widgets\DailyActivityChart;
 use App\Filament\Widgets\HourlyTrafficChart;
@@ -40,6 +48,18 @@ use Tests\TestCase;
 class FilamentAdminSmokeTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_admin_login_page_renders_adaptive_brand_logo_and_security_footer(): void
+    {
+        $adminPath = config('aiketawa.admin_path');
+
+        $this->get("/{$adminPath}/login")
+            ->assertOk()
+            ->assertSee('AI Ketawa CMS')
+            ->assertSee('aiketawa-brand-title')
+            ->assertSee('Panel Operasional')
+            ->assertSee('Dilindungi Autentikasi MFA');
+    }
 
     public function test_authenticated_admin_with_mfa_can_render_all_filament_pages(): void
     {
@@ -77,6 +97,7 @@ class FilamentAdminSmokeTest extends TestCase
         $this->get(HomepageSettingsPage::getUrl())->assertOk()->assertSee('Pratinjau Hero');
         $this->get(SiteAndAiSettingsPage::getUrl())->assertOk();
         $this->get(AiApiKeyResource::getUrl('index'))->assertOk();
+        $this->get(VasTriggerResource::getUrl('index'))->assertOk();
     }
 
     public function test_custom_dashboard_livewire_can_generate_manual_token(): void
@@ -543,5 +564,149 @@ class FilamentAdminSmokeTest extends TestCase
 
         $exportResponse = $livewire->callAction('export_csv');
         $exportResponse->assertFileDownloaded();
+    }
+
+    public function test_admin_login_enforces_distributed_email_lockout_and_triggers_security_alert(): void
+    {
+        Cache::flush();
+        Notification::fake();
+        config(['aiketawa.alerting.email' => 'security@aiketawa.local']);
+
+        $admin = User::factory()->create([
+            'email' => 'ops-guard@aiketawa.local',
+            'password' => 'SuperSecretPassword!2026',
+            'app_authentication_secret' => 'TESTSECRETKEY12345',
+        ]);
+
+        // Layer 1: Same-IP burst allows 5 attempts, then Filament's 60s IP rate limiter blocks the 6th attempt
+        foreach (range(1, 5) as $idx) {
+            Livewire::test(AdminLogin::class)
+                ->set('data.email', $admin->email)
+                ->set('data.password', 'wrong-password-' . $idx)
+                ->call('authenticate')
+                ->assertHasErrors(['data.email']);
+        }
+
+        Livewire::test(AdminLogin::class)
+            ->set('data.email', $admin->email)
+            ->set('data.password', 'wrong-password-6')
+            ->call('authenticate')
+            ->assertHasNoErrors();
+
+        // Layer 2: Simulate attempts 6..10 coming from different IPs by clearing only the short per-IP key
+        $shortIpKey = 'livewire-rate-limiter:' . sha1(AdminLogin::class . '|authenticate|127.0.0.1');
+        foreach (range(6, 10) as $idx) {
+            RateLimiter::clear($shortIpKey);
+            Livewire::test(AdminLogin::class)
+                ->set('data.email', $admin->email)
+                ->set('data.password', 'wrong-password-' . $idx)
+                ->call('authenticate')
+                ->assertHasErrors(['data.email']);
+        }
+
+        // Security alert dispatched once brute-force threshold reached
+        Notification::assertSentOnDemand(SystemHealthAlertNotification::class);
+
+        // 11th attempt even with CORRECT password from a fresh IP is blocked by 15-min email lockout
+        RateLimiter::clear($shortIpKey);
+        Livewire::test(AdminLogin::class)
+            ->set('data.email', $admin->email)
+            ->set('data.password', 'SuperSecretPassword!2026')
+            ->call('authenticate')
+            ->assertNotified('Terlalu banyak percobaan login gagal');
+
+        $this->assertGuest();
+    }
+
+    public function test_vas_triggers_cms_resource_creates_rules_simulates_trigger_and_token_search_matches_shdc(): void
+    {
+        $admin = User::factory()->create([
+            'app_authentication_secret' => 'TESTSECRETKEY12345',
+        ]);
+        $this->actingAs($admin);
+
+        Livewire::test(ManageVasTriggers::class)
+            ->assertSee('Telco Billing, 2-Day Renewal &amp; Content API Rules', false)
+            ->callAction('create', data: [
+                'trigger_code' => 'renew_2d',
+                'name' => 'Renewal Harian 2D',
+                'event_type' => 'renewal',
+                'action_type' => 'issue_token',
+                'source_trigger' => SourceTrigger::Dcb->value,
+                'default_max_uses' => 3,
+                'default_expires_in_days' => 2,
+                'renewal_policy' => 'issue_new',
+                'revoke_previous_on_issue' => false,
+                'include_magic_url' => true,
+                'is_active' => true,
+            ])
+            ->assertHasNoActionErrors();
+
+        $trigger = \App\Models\VasTrigger::query()->where('trigger_code', 'RENEW_2D')->firstOrFail();
+
+        // Dry-run simulation in CMS does not insert tokens or increment hit_count
+        Livewire::test(ManageVasTriggers::class)
+            ->callTableAction('test_trigger', $trigger, data: [
+                'subscriber_id' => 'SHDC-DryRunCheck1111',
+                'reference_id' => 'SIM-DRY-001',
+                'dry_run' => true,
+            ])
+            ->assertHasNoTableActionErrors();
+
+        $this->assertDatabaseMissing('tokens', ['reference_id' => 'SIM-DRY-001']);
+        $this->assertSame(0, $trigger->fresh()->hit_count);
+
+        // Non-dry-run simulation creates mapped token
+        Livewire::test(ManageVasTriggers::class)
+            ->callTableAction('test_trigger', $trigger, data: [
+                'subscriber_id' => 'SHDC-TestSearch9988',
+                'reference_id' => 'SIM-TEST-001',
+                'dry_run' => false,
+            ])
+            ->assertHasNoTableActionErrors();
+
+        $createdToken = Token::query()->where('reference_id', 'SIM-TEST-001')->firstOrFail();
+        $this->assertSame('RENEW_2D', $createdToken->vas_trigger_code);
+        $this->assertSame('SHDC-Test••••9988', $createdToken->subscriber_label);
+
+        // Admin in Manajemen Token can paste the raw SHDC token in search and find the mapped token!
+        Livewire::test(ManageTokens::class)
+            ->set('filterSearch', 'SHDC-TestSearch9988')
+            ->call('applyListFilters')
+            ->assertSee($createdToken->code);
+
+        // Resetting an expired exhausted token from Manajemen Token table with extend_2d revives it to Active
+        $expiredToken = Token::query()->create([
+            'code' => 'EXPRESET01',
+            'max_uses' => 3,
+            'used_count' => 3,
+            'status' => TokenStatus::Exhausted,
+            'source_trigger' => SourceTrigger::Manual,
+            'expires_at' => now()->subDay(),
+        ]);
+
+        Livewire::test(ManageTokens::class)
+            ->assertSee('EXPIRED')
+            ->callTableAction('reset_quota', $expiredToken, data: [
+                'expiry_action' => 'extend_2d',
+            ])
+            ->assertHasNoTableActionErrors();
+
+        $freshExpired = $expiredToken->fresh();
+        $this->assertSame(0, $freshExpired->used_count);
+        $this->assertSame(TokenStatus::Active, $freshExpired->status);
+        $this->assertTrue($freshExpired->expires_at?->isFuture());
+
+        // Outbound Tes Koneksi VAS modal sends signed ping cleanly
+        Http::fake([
+            'https://vas-panel.example.test/ping' => Http::response(['status' => 'ok'], 200),
+        ]);
+
+        Livewire::test(ManageVasTriggers::class)
+            ->callAction('test_outbound_callback', data: [
+                'callback_url' => 'https://vas-panel.example.test/ping',
+            ])
+            ->assertHasNoActionErrors()
+            ->assertNotified('Koneksi ke Dashboard VAS berhasil!');
     }
 }

@@ -25,8 +25,9 @@ class QuizPageController extends Controller
         $quiz = $this->cacheService->getQuizDetailBySlug($slug);
         abort_if($quiz === null, 404);
 
-        $activeToken = $this->tokenSessionService->resolveActiveToken($request);
-        $isLocked = (bool) ($quiz['is_token_active'] ?? false) && $activeToken === null;
+        $activeToken = $this->tokenSessionService->resolveNonExpiredToken($request);
+        $requiresToken = $this->settingService->isQuizTokenRequired() || (bool) ($quiz['is_token_active'] ?? false);
+        $isLocked = $requiresToken && $activeToken === null;
 
         $resultKey = is_string($request->query('hasil')) ? $request->query('hasil') : null;
         $shareMeta = $this->shareMetaService->forQuiz($quiz, $resultKey);

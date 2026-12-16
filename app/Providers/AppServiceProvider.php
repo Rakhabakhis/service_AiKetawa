@@ -53,7 +53,7 @@ class AppServiceProvider extends ServiceProvider
 
         Livewire::setUpdateRoute(function ($handle) use ($adminPath) {
             return Route::post("/{$adminPath}/livewire/update", $handle)
-                ->middleware(['web', AdminSecurityHeaders::class])
+                ->middleware(['web', AdminSecurityHeaders::class, 'throttle:admin-livewire'])
                 ->name('admin.livewire.update');
         });
     }
@@ -77,5 +77,6 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('token-verify', fn (Request $request) => Limit::perMinute(15)->by($request->ip()));
         RateLimiter::for('ai-generate', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
         RateLimiter::for('joke-like', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
+        RateLimiter::for('admin-livewire', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
     }
 }

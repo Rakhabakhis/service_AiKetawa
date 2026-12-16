@@ -15,7 +15,7 @@ class SyncExpiredTokensCommand extends Command
     public function handle(): int
     {
         $count = Token::query()
-            ->where('status', TokenStatus::Active)
+            ->whereIn('status', [TokenStatus::Active->value, TokenStatus::Exhausted->value])
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now())
             ->update(['status' => TokenStatus::Expired->value]);

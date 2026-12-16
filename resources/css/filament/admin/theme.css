@@ -332,3 +332,95 @@
     color: #ffffff !important;
     border-radius: 0.75rem !important;
 }
+
+/* Brand Logo adaptive contrast (terang di kartu login, putih di sidebar navy) */
+.fi-sidebar .aiketawa-brand-title {
+    color: #ffffff !important;
+}
+
+.fi-sidebar .aiketawa-brand-subtitle {
+    color: rgba(191, 219, 254, 0.9) !important;
+}
+
+/* Auth / Login & MFA Pages Visual Polish */
+.fi-simple-layout {
+    background: radial-gradient(circle at top left, #e0e7ff 0%, #f1f4f9 45%, #eef2ff 100%) !important;
+    padding: 1.5rem 1rem !important;
+}
+
+.fi-simple-main-ctn {
+    width: 100% !important;
+}
+
+.fi-simple-main {
+    width: 100% !important;
+    max-width: 26.5rem !important;
+    margin: 2rem auto !important;
+    background-color: #ffffff !important;
+    border-radius: 1.25rem !important;
+    border: 1px solid rgba(203, 213, 225, 0.85) !important;
+    border-top: 4px solid #1e3a8a !important;
+    padding: 2rem 1.5rem !important;
+    box-shadow:
+        0 20px 40px -12px rgba(15, 23, 42, 0.1),
+        0 4px 12px -4px rgba(30, 58, 138, 0.08) !important;
+}
+
+@media (min-width: 640px) {
+    .fi-simple-main {
+        padding: 2.25rem 2rem !important;
+    }
+}
+
+.fi-simple-header {
+    gap: 0.5rem !important;
+}
+
+.fi-simple-header .fi-logo {
+    height: auto !important;
+    margin-bottom: 0.5rem !important;
+}
+
+.fi-simple-header-heading {
+    font-size: 1.375rem !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.02em !important;
+    color: #0f172a !important;
+}
+
+.fi-simple-header-subheading {
+    font-size: 0.8125rem !important;
+    color: #64748b !important;
+}
+
+.fi-simple-main .fi-input-wrp {
+    border-radius: 0.75rem !important;
+    border-color: #cbd5e1 !important;
+    background-color: #f8fafc !important;
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.fi-simple-main .fi-input-wrp:focus-within {
+    border-color: #1e3a8a !important;
+    background-color: #ffffff !important;
+    box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.14) !important;
+}
+
+.fi-simple-main .fi-form-actions .fi-btn {
+    min-height: 2.75rem !important;
+    border-radius: 0.75rem !important;
+    background-color: #1e3a8a !important;
+    color: #ffffff !important;
+    font-size: 0.875rem !important;
+    font-weight: 700 !important;
+    box-shadow: 0 8px 18px -6px rgba(30, 58, 138, 0.45) !important;
+    transition: background-color 150ms ease, transform 120ms ease !important;
+}
+
+.fi-simple-main .fi-form-actions .fi-btn:hover {
+    background-color: #00236f !important;
+}
+
+.fi-simple-main .fi-form-actions .fi-btn:active {
+    transform: scale(0.99);
+}

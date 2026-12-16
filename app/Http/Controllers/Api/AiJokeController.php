@@ -6,11 +6,14 @@ use App\Exceptions\TokenUnavailableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\GenerateJokeRequest;
 use App\Jobs\RecordTokenLogJob;
+use App\Services\Ai\AiGenerationHistoryService;
 use App\Services\Ai\AiProviderManager;
 use App\Services\Ai\ContentGuardrailService;
+use App\Services\Leaderboard\LeaderboardService;
 use App\Services\Token\TokenService;
 use App\Services\Token\TokenSessionService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Throwable;
 
 class AiJokeController extends Controller
@@ -20,7 +23,33 @@ class AiJokeController extends Controller
         private readonly TokenSessionService $tokenSessionService,
         private readonly ContentGuardrailService $guardrailService,
         private readonly AiProviderManager $aiProviderManager,
+        private readonly AiGenerationHistoryService $historyService,
+        private readonly LeaderboardService $leaderboardService,
     ) {}
+
+    public function history(Request $request): JsonResponse
+    {
+        $code = $this->tokenSessionService->getCodeFromRequest($request);
+        if ($code === null) {
+            return response()->json([
+                'authenticated' => false,
+                'history' => [],
+            ], 401);
+        }
+
+        $token = $this->tokenService->findAndSyncExpiration($code);
+        if (! $token) {
+            return response()->json([
+                'authenticated' => false,
+                'history' => [],
+            ], 401);
+        }
+
+        return response()->json([
+            'authenticated' => true,
+            'history' => $this->historyService->list($token),
+        ]);
+    }
 
     public function generate(GenerateJokeRequest $request): JsonResponse
     {
@@ -125,6 +154,23 @@ class AiJokeController extends Controller
                     responseTimeMs: $result->latencyMs,
                 );
 
+                $historyItem = $this->historyService->push(
+                    token: $token,
+                    prompt: $prompt,
+                    category: $category,
+                    jokeContent: $result->content,
+                    provider: $result->provider,
+                );
+
+                if (filled($token->subscriber_hash)) {
+                    $this->leaderboardService->awardPoints(
+                        subscriberHash: (string) $token->subscriber_hash,
+                        subscriberLabel: $token->subscriber_label,
+                        points: (int) config('aiketawa.leaderboard.points_per_ai_joke', 10),
+                        aiPromptsDelta: 1,
+                    );
+                }
+
                 return response()->json([
                     'joke' => $result->content,
                     'provider' => $result->provider,
@@ -134,6 +180,9 @@ class AiJokeController extends Controller
                         'max_uses' => $token->max_uses,
                         'remaining_uses' => $token->remainingUses(),
                     ],
+                    'history_item' => $historyItem,
+                    'ai_history' => $this->historyService->list($token),
+                    'leaderboard_summary' => $this->leaderboardService->getSubscriberSummary($token->subscriber_hash),
                 ]);
             });
         } catch (TokenUnavailableException $e) {

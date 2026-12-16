@@ -18,7 +18,7 @@ class TokenGateController extends Controller
 
     public function show(Request $request): View|RedirectResponse
     {
-        if (! $this->settingService->isFullTokenGated() || $this->tokenSessionService->resolveActiveToken($request) !== null) {
+        if (! $this->settingService->isFullTokenGated() || $this->tokenSessionService->resolveNonExpiredToken($request) !== null) {
             return redirect()->route('home');
         }
 

@@ -6,8 +6,8 @@ use App\Filament\Resources\AiApiKeys\Pages\ManageAiApiKeys;
 use App\Models\AiApiKey;
 use App\Services\Ai\AiKeyPoolService;
 use App\Services\Ai\AiProviderManager;
+use App\Services\Security\ExternalHttpsUrlValidator;
 use BackedEnum;
-use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -72,33 +72,7 @@ class AiApiKeyResource extends Resource
                     ->maxLength(255)
                     ->placeholder('https://tokenharbor.ai/v1')
                     ->helperText('Kosongkan untuk OpenAI GPT resmi atau Gemini resmi. Untuk TokenHarbor isi: https://tokenharbor.ai/v1')
-                    ->rules([
-                        static fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                            if (! is_string($value) || trim($value) === '') {
-                                return;
-                            }
-
-                            $parts = parse_url($value);
-                            $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-                            $host = strtolower((string) ($parts['host'] ?? ''));
-
-                            if ($scheme !== 'https') {
-                                $fail('Base URL wajib menggunakan protokol HTTPS.');
-
-                                return;
-                            }
-
-                            if ($host === '' || $host === 'localhost' || str_ends_with($host, '.local')) {
-                                $fail('Base URL tidak boleh mengarah ke host lokal.');
-
-                                return;
-                            }
-
-                            if (filter_var($host, FILTER_VALIDATE_IP) && ! filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                                $fail('Base URL tidak boleh mengarah ke IP privat atau internal.');
-                            }
-                        },
-                    ]),
+                    ->rules([ExternalHttpsUrlValidator::filamentRule('Base URL')]),
                 TextInput::make('model')
                     ->label('Override Model (Opsional)')
                     ->datalist(fn (?AiApiKey $record): array => is_array($record?->available_models) ? $record->available_models : [])
