@@ -10,6 +10,10 @@ Route::get('/', [LandingController::class, 'index'])
     ->middleware(['global.access'])
     ->name('home');
 
+Route::get('/jokes', [JokePageController::class, 'index'])
+    ->middleware(['global.access'])
+    ->name('jokes.index');
+
 Route::get('/jokes/{slug}', [JokePageController::class, 'show'])
     ->middleware(['global.access'])
     ->name('jokes.show');
@@ -21,6 +25,10 @@ Route::get('/kategori/{slug}', [JokePageController::class, 'category'])
 Route::get('/favorit', [JokePageController::class, 'favorites'])
     ->middleware(['global.access'])
     ->name('jokes.favorites');
+
+Route::get('/kuis', [QuizPageController::class, 'index'])
+    ->middleware(['global.access'])
+    ->name('quizzes.index');
 
 Route::get('/kuis/{slug}', [QuizPageController::class, 'play'])
     ->middleware(['global.access'])

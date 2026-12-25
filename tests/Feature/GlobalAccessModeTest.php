@@ -27,7 +27,7 @@ class GlobalAccessModeTest extends TestCase
             ->assertSee('/images/hero-ketawa.jpg')
             ->assertSee('Receh')
             ->assertSee('Jokes Hari Ini')
-            ->assertSee('Kuis &amp; Tantangan Lucu', false)
+            ->assertSee('Paket Challenge Kuis')
             ->assertSee('Konten Favorit Pengguna');
         $this->getJson('/api/content/public')->assertOk();
         $this->get('/faq')->assertOk();

@@ -348,5 +348,20 @@ class JokeLikeAndSchedulerTest extends TestCase
                 'Joke receh paling populer.',
                 'Joke receh likes sedikit.',
             ]);
+
+        // /jokes displays category selector page with links to each category without burning category quota
+        $this->get(route('jokes.index'))
+            ->assertOk()
+            ->assertSee('Pilih Kategori Jokes')
+            ->assertSee('Jokes Receh')
+            ->assertSee('Jokes Cinta')
+            ->assertSee(route('jokes.category', ['slug' => 'receh']), false)
+            ->assertSee(route('jokes.category', ['slug' => 'cinta']), false)
+            ->assertSee('Sisa 1/2 kategori gratis hari ini');
+
+        // Re-visiting /jokes keeps the remaining category quota unchanged
+        $this->get(route('jokes.index'))
+            ->assertOk()
+            ->assertSee('Sisa 1/2 kategori gratis hari ini');
     }
 }

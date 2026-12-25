@@ -26,6 +26,53 @@ class JokePageController extends Controller
         private readonly PublicJokeQuotaService $publicJokeQuotaService,
     ) {}
 
+    public function index(Request $request): View
+    {
+        $activeToken = $this->tokenSessionService->resolveNonExpiredToken($request);
+        $categories = $this->cacheService->getCategories();
+        $categoryJokesFeed = $this->cacheService->getCategoryJokesFeed(1);
+        $packageInfo = json_decode((string) $this->settingService->get('package_info', '{}'), true) ?: [];
+
+        $publicCategoryQuota = $activeToken === null
+            ? $this->publicJokeQuotaService->categoryStatus($request)
+            : null;
+        $unlockedCategoryIds = is_array($publicCategoryQuota['unlocked_ids'] ?? null)
+            ? array_map('intval', $publicCategoryQuota['unlocked_ids'])
+            : [];
+        $categoryRemaining = (int) ($publicCategoryQuota['remaining'] ?? 0);
+
+        $mappedCategories = array_map(function (array $cat) use ($categoryJokesFeed, $activeToken, $unlockedCategoryIds, $categoryRemaining): array {
+            $catId = (int) ($cat['id'] ?? 0);
+            $bucket = $categoryJokesFeed[$catId] ?? ['total' => 0, 'total_likes' => 0, 'jokes' => []];
+            $firstJoke = $bucket['jokes'][0]['content'] ?? null;
+            $isUnlocked = $activeToken !== null || in_array($catId, $unlockedCategoryIds, true);
+            $isQuotaBlocked = $activeToken === null && ! $isUnlocked && $categoryRemaining <= 0;
+
+            return [
+                'id' => $catId,
+                'name' => (string) ($cat['name'] ?? ''),
+                'slug' => (string) ($cat['slug'] ?? ''),
+                'image_path' => $cat['image_path'] ?? null,
+                'total' => (int) ($bucket['total'] ?? 0),
+                'total_likes' => (int) ($bucket['total_likes'] ?? 0),
+                'sample_preview' => is_string($firstJoke) && $firstJoke !== ''
+                    ? \Illuminate\Support\Str::limit($firstJoke, 72, '...')
+                    : null,
+                'is_unlocked' => $isUnlocked,
+                'is_quota_blocked' => $isQuotaBlocked,
+                'url' => route('jokes.category', ['slug' => $cat['slug']]),
+            ];
+        }, $categories);
+
+        return view('pages.jokes-index', [
+            'categories' => $mappedCategories,
+            'activeToken' => $activeToken,
+            'publicCategoryQuota' => $publicCategoryQuota,
+            'publicJokeQuota' => $activeToken ? null : $this->publicJokeQuotaService->status($request),
+            'packageInfo' => $packageInfo,
+        ]);
+    }
+
     public function show(string $slug, Request $request): View
     {
         $joke = StaticJoke::query()

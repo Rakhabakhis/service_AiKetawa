@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Content\PublicContentCacheService;
 use App\Services\Content\SiteSettingService;
 use App\Services\Leaderboard\LeaderboardService;
+use App\Services\Quiz\QuizSubmissionService;
 use App\Services\Token\TokenService;
 use App\Services\Token\TokenSessionService;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +20,7 @@ class LeaderboardController extends Controller
         private readonly TokenService $tokenService,
         private readonly PublicContentCacheService $cacheService,
         private readonly SiteSettingService $settingService,
+        private readonly QuizSubmissionService $quizSubmissionService,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -89,6 +91,35 @@ class LeaderboardController extends Controller
         ]);
     }
 
+    public function submitQuiz(string $slug, Request $request): JsonResponse
+    {
+        $quiz = $this->cacheService->getQuizDetailBySlug($slug);
+        if (! $quiz) {
+            return response()->json(['message' => 'Kuis tidak ditemukan.'], 404);
+        }
+
+        $token = $this->tokenSessionService->resolveNonExpiredToken($request);
+        $requiresToken = $this->settingService->isQuizTokenRequired() || (bool) ($quiz['is_token_active'] ?? false);
+        if ($requiresToken && $token === null) {
+            return response()->json([
+                'message' => 'Kuis ini khusus untuk pemilik token aktif.',
+                'code' => 'token_required',
+            ], 401);
+        }
+
+        $answers = $request->input('answers', []);
+        if (! is_array($answers)) {
+            return response()->json([
+                'message' => 'Format jawaban kuis tidak valid.',
+                'code' => 'invalid_answers',
+            ], 422);
+        }
+
+        $result = $this->quizSubmissionService->submit($quiz, $answers, $token);
+
+        return response()->json($result);
+    }
+
     public function completeQuiz(string $slug, Request $request): JsonResponse
     {
         $quiz = $this->cacheService->getQuizDetailBySlug($slug);
@@ -103,6 +134,28 @@ class LeaderboardController extends Controller
                 'message' => 'Kuis ini khusus untuk pemilik token aktif.',
                 'code' => 'token_required',
             ], 401);
+        }
+
+        $answers = $request->input('answers');
+        $hasQuestions = ! empty($quiz['questions']);
+
+        if ($hasQuestions && ! is_array($answers)) {
+            return response()->json([
+                'message' => 'Kirimkan jawaban kuis untuk dinilai oleh server.',
+                'code' => 'answers_required',
+            ], 422);
+        }
+
+        if ($hasQuestions && is_array($answers)) {
+            $submitted = $this->quizSubmissionService->submit($quiz, $answers, $token);
+
+            return response()->json([
+                'ok' => true,
+                'awarded' => $submitted['awarded'],
+                'points' => $submitted['points_awarded'],
+                'reason' => $submitted['reason'],
+                'leaderboard_summary' => $submitted['leaderboard_summary'],
+            ]);
         }
 
         $result = $this->leaderboardService->recordQuizCompletion($token, $slug);

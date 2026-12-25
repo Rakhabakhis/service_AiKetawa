@@ -319,7 +319,7 @@
     <section class="mx-auto max-w-6xl px-4 py-6 sm:px-6" id="jokes-hari-ini">
         <div class="flex items-center justify-between mb-4">
             <h2 class="font-display text-xl font-bold text-on-surface">🔥 Jokes Hari Ini</h2>
-            <a href="#favorit" class="inline-flex items-center gap-0.5 text-xs font-bold text-primary hover:underline">
+            <a href="{{ route('jokes.index') }}" class="inline-flex items-center gap-0.5 text-xs font-bold text-primary hover:underline">
                 <span>Lihat semua</span>
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
             </a>
@@ -647,119 +647,151 @@
         </div>
     </section>
 
-    {{-- 3. Kuis & Tantangan Lucu --}}
-    <section class="bg-surface-container-low py-6" id="kuis">
-        <div class="mx-auto max-w-6xl px-4 sm:px-6">
-            <div class="mb-4">
-                <div class="flex items-center justify-between mb-1">
-                    <h2 class="font-display text-xl font-bold text-on-surface">🏆 Kuis &amp; Tantangan Lucu</h2>
-                    @if ($featuredQuiz)
-                        <a href="{{ route('quizzes.play', ['slug' => $featuredQuiz['slug']]) }}" class="inline-flex items-center gap-0.5 text-xs font-bold text-primary shrink-0 hover:underline">
-                            <span>Lihat semua</span>
-                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-                        </a>
-                    @endif
-                </div>
-                <p class="text-xs text-on-surface-variant sm:text-sm">Uji seberapa receh selera humormu dan temukan tipe jokes kamu!</p>
-            </div>
+    {{-- 3. Hook & Teaser Challenge Kuis (Detail lengkap ada di halaman /kuis) --}}
+    @if ($homeQuizHook['enabled'] ?? true)
+        @php
+            $previewLimit = max(0, min(3, (int) ($homeQuizHook['preview_count'] ?? 2)));
+            $completedMap = is_array($completedQuizMap ?? null) ? $completedQuizMap : [];
 
-            @if ($featuredQuiz)
-                @php
-                    $featuredNeedsToken = ($quizRequiresToken ?? true) || ! $featuredQuiz['is_public'];
-                    $featuredLocked = $featuredNeedsToken && $activeToken === null;
-                @endphp
-                <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
-                    {{-- Featured Quiz Card --}}
-                    <div class="{{ count($secondaryQuizzes) > 0 ? 'lg:col-span-7' : 'lg:col-span-12' }} rounded-2xl border border-outline-variant/40 bg-white p-4 shadow-xs sm:p-5">
-                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="rounded-full px-3 py-1 text-[11px] font-bold {{ ! $featuredNeedsToken ? 'bg-secondary-fixed text-on-secondary-fixed' : 'bg-tertiary-fixed text-on-tertiary-fixed-variant' }}">
-                                    {{ $featuredQuiz['quiz_type_label'] }} • {{ $featuredNeedsToken ? 'Khusus Token Aktif' : 'Gratis' }}
+            $orderedQuizzes = $quizList;
+            if ($activeToken !== null && count($orderedQuizzes) > 1) {
+                usort($orderedQuizzes, static function (array $a, array $b) use ($completedMap): int {
+                    $aDone = isset($completedMap[$a['id']]) ? 1 : 0;
+                    $bDone = isset($completedMap[$b['id']]) ? 1 : 0;
+
+                    return $aDone <=> $bDone;
+                });
+            }
+
+            $teaserQuizzes = $previewLimit > 0 ? array_slice($orderedQuizzes, 0, $previewLimit) : [];
+            $totalQuizPackages = count($quizList);
+            $completedPackagesCount = 0;
+            $remainingPoints = 0;
+            $totalPossiblePoints = 0;
+            foreach ($quizList as $qItem) {
+                $qMax = max(1, (int) ($qItem['questions_count'] ?? 0)) * max(1, (int) ($qItem['points_per_correct'] ?? 1));
+                $totalPossiblePoints += $qMax;
+                if (isset($completedMap[$qItem['id']])) {
+                    $completedPackagesCount++;
+                } else {
+                    $remainingPoints += $qMax;
+                }
+            }
+            $remainingPackagesCount = max(0, $totalQuizPackages - $completedPackagesCount);
+        @endphp
+        <section class="bg-surface-container-low py-6" id="kuis">
+            <div class="mx-auto max-w-6xl px-4 sm:px-6">
+                <div class="rounded-2xl border border-outline-variant/45 bg-surface-container-lowest p-4 shadow-xs sm:p-6">
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <div class="mb-2 flex flex-wrap items-center gap-2">
+                                <span class="inline-flex items-center rounded-full bg-secondary-fixed px-3 py-1 text-[11px] font-extrabold text-on-secondary-fixed">
+                                    {{ $homeQuizHook['badge'] ?? '🏆 Challenge Berhadiah Poin' }}
                                 </span>
-                                <span class="rounded-full bg-pastel-mint px-2.5 py-1 text-[11px] font-bold text-green-900">
-                                    +{{ (int) config('aiketawa.leaderboard.points_per_quiz', 15) }} Poin Leaderboard
-                                </span>
+                                @if ($totalQuizPackages > 0)
+                                    <span class="inline-flex items-center rounded-full bg-pastel-mint px-2.5 py-1 text-[11px] font-bold text-green-900 tabular-nums">
+                                        @if ($activeToken !== null)
+                                            {{ $remainingPackagesCount > 0 ? "{$remainingPackagesCount} Paket Belum Dikerjakan • Sisa +{$remainingPoints} Poin" : "{$totalQuizPackages} Paket Selesai" }}
+                                        @else
+                                            {{ $totalQuizPackages }} Paket Tersedia • Total +{{ $totalPossiblePoints }} Poin
+                                        @endif
+                                    </span>
+                                @endif
                             </div>
-                            <svg class="h-5 w-5 text-primary-container" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z"/>
-                            </svg>
+                            <h2 class="font-display text-xl font-bold text-on-surface sm:text-2xl">
+                                {{ $homeQuizHook['title'] ?? 'Uji Wawasan & Kumpulkan Poin Leaderboard!' }}
+                            </h2>
+                            <p class="mt-1 text-xs leading-relaxed text-on-surface-variant sm:text-sm">
+                                {{ $homeQuizHook['subtitle'] ?? 'Pilih paket Challenge seru. Setiap jawaban benar langsung menjadi poin Leaderboard (tanpa potong kuota AI).' }}
+                            </p>
                         </div>
 
-                        <h3 class="font-display text-lg font-bold text-on-surface mb-1.5">{{ $featuredQuiz['title'] }}</h3>
-                        <p class="text-xs text-on-surface-variant mb-4 sm:text-sm">
-                            {{ !empty($featuredQuiz['description']) ? $featuredQuiz['description'] : "Berisi {$featuredQuiz['questions_count']} pertanyaan seru untuk menguji selera humormu!" }}
-                        </p>
-
-                        @if ($featuredLocked)
-                            <button
-                                type="button"
-                                @click="openPremiumModal('quiz_locked')"
-                                class="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-container px-4 py-3 text-sm font-bold text-on-primary transition hover:bg-primary active:scale-95"
-                            >
-                                <span>Mulai Kuis &amp; Kumpulkan Poin</span>
-                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/>
-                                </svg>
-                            </button>
-                            <p class="mt-2 text-center text-[11px] text-on-surface-variant">
-                                Kuis berpoin khusus pelanggan paket/token aktif (tidak memotong kuota AI).
-                            </p>
-                        @else
-                            <a
-                                href="{{ route('quizzes.play', ['slug' => $featuredQuiz['slug']]) }}"
-                                class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary-container px-4 py-3 text-sm font-bold text-on-primary transition hover:bg-primary active:scale-95"
-                            >
-                                <span>Mulai Kuis Sekarang</span>
-                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/>
-                                </svg>
-                            </a>
-                        @endif
+                        <a
+                            href="{{ route('quizzes.index') }}"
+                            class="hidden shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-extrabold text-on-primary shadow-xs transition hover:bg-primary-container active:scale-95 sm:inline-flex"
+                        >
+                            <span>{{ $homeQuizHook['cta_label'] ?? 'Lihat Semua Paket Challenge Kuis' }} ({{ $totalQuizPackages }})</span>
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/>
+                            </svg>
+                        </a>
                     </div>
 
-                    {{-- Secondary Quiz Cards --}}
-                    @if (count($secondaryQuizzes) > 0)
-                        <div class="lg:col-span-5 grid grid-cols-2 gap-3 lg:grid-cols-1">
-                            @foreach ($secondaryQuizzes as $qIdx => $quiz)
+                    @if (count($teaserQuizzes) > 0)
+                        <div class="mt-4 grid grid-cols-1 gap-3 {{ count($teaserQuizzes) === 1 ? '' : (count($teaserQuizzes) === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3') }}">
+                            @foreach ($teaserQuizzes as $qIdx => $quiz)
                                 @php
-                                    $iconBg = $qIdx % 2 === 0 ? 'bg-pastel-peach text-tertiary-container' : 'bg-pastel-sky text-primary';
-                                    $secNeedsToken = ($quizRequiresToken ?? true) || ! $quiz['is_public'];
-                                    $secLocked = $secNeedsToken && $activeToken === null;
+                                    $needsToken = ($quizRequiresToken ?? true) || ! $quiz['is_public'];
+                                    $isLocked = $needsToken && $activeToken === null;
+                                    $perCorrect = max(1, (int) ($quiz['points_per_correct'] ?? 1));
+                                    $maxPts = max(1, (int) ($quiz['questions_count'] ?? 0)) * $perCorrect;
+                                    $done = $completedMap[$quiz['id']] ?? null;
+                                    $accentBg = match ($qIdx % 3) {
+                                        0 => 'bg-pastel-sky text-primary',
+                                        1 => 'bg-pastel-peach text-tertiary-container',
+                                        default => 'bg-pastel-lavender text-primary-container',
+                                    };
                                 @endphp
                                 <a
                                     href="{{ route('quizzes.play', ['slug' => $quiz['slug']]) }}"
-                                    @if ($secLocked) @click.prevent="openPremiumModal('quiz_locked')" @endif
-                                    class="flex flex-col justify-between rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-3.5 shadow-xs transition hover:-translate-y-0.5 active:scale-95 lg:flex-row lg:items-center lg:gap-4"
+                                    @if ($isLocked) @click.prevent="openPremiumModal('quiz_locked')" @endif
+                                    class="group flex items-center justify-between gap-3 rounded-xl border border-outline-variant/40 bg-surface-container-low/55 p-3.5 transition hover:-translate-y-0.5 hover:border-primary/40 hover:bg-white active:scale-95"
                                 >
-                                    <div class="flex items-center justify-between mb-2.5 lg:mb-0 lg:shrink-0">
-                                        <div class="flex h-9 w-9 items-center justify-center rounded-xl {{ $iconBg }}">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl {{ $accentBg }}">
                                             <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z"/>
                                             </svg>
                                         </div>
-                                        <svg class="h-5 w-5 text-on-surface-variant lg:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                            <circle cx="12" cy="12" r="9"/><path fill="currentColor" d="m10 8 6 4-6 4V8z"/>
+                                        <div class="min-w-0">
+                                            <div class="mb-0.5 flex flex-wrap items-center gap-1.5">
+                                                <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-primary">
+                                                    {{ $quiz['theme'] ?: $quiz['quiz_type_label'] }}
+                                                </span>
+                                                @if ($done)
+                                                    <span class="text-[10px] font-extrabold text-green-800">✅ {{ $done['correct_count'] }}/{{ $done['total_questions'] }}</span>
+                                                @elseif ($isLocked)
+                                                    <span class="text-[10px] font-semibold text-on-surface-variant">🔒 Token</span>
+                                                @endif
+                                            </div>
+                                            <h3 class="truncate font-display text-sm font-bold text-on-surface group-hover:text-primary">{{ $quiz['title'] }}</h3>
+                                            <p class="text-[11px] text-on-surface-variant tabular-nums">
+                                                {{ $quiz['questions_count'] }} Soal •
+                                                @if ($done)
+                                                    <span class="font-bold text-green-800">+{{ $done['points_awarded'] }} Poin diraih</span>
+                                                @else
+                                                    <span class="font-bold text-primary">+{{ $maxPts }} Poin</span>
+                                                @endif
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-primary shadow-2xs transition group-hover:bg-primary group-hover:text-white">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/>
                                         </svg>
-                                    </div>
-                                    <div class="flex-1 min-w-0">
-                                        <h4 class="font-display text-sm font-bold text-on-surface mb-0.5">{{ $quiz['title'] }}</h4>
-                                        <p class="text-[11px] text-on-surface-variant">{{ $quiz['quiz_type_label'] }} • {{ $quiz['questions_count'] }} Soal</p>
-                                    </div>
-                                    <svg class="hidden h-5 w-5 shrink-0 text-primary lg:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                        <circle cx="12" cy="12" r="9"/><path fill="currentColor" d="m10 8 6 4-6 4V8z"/>
-                                    </svg>
+                                    </span>
                                 </a>
                             @endforeach
                         </div>
+                    @elseif ($totalQuizPackages === 0)
+                        <div class="mt-4 rounded-xl border border-dashed border-outline-variant bg-surface-container-low/40 p-4 text-xs text-on-surface-variant">
+                            Paket Challenge kuis segera hadir. Cek kembali atau lihat halaman Kuis!
+                        </div>
                     @endif
+
+                    <a
+                        href="{{ route('quizzes.index') }}"
+                        class="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary-container px-4 py-2.5 text-xs font-extrabold text-on-primary shadow-xs transition hover:bg-primary active:scale-95 sm:hidden"
+                    >
+                        <span>{{ $homeQuizHook['cta_label'] ?? 'Lihat Semua Paket Challenge Kuis' }} ({{ $totalQuizPackages }})</span>
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/>
+                        </svg>
+                    </a>
                 </div>
-            @else
-                <div class="rounded-2xl border border-dashed border-outline-variant bg-white/80 p-5 text-sm text-on-surface-variant">
-                    Kuis interaktif belum tersedia. Admin dapat menerbitkan kuis dari CMS Filament.
-                </div>
-            @endif
-        </div>
-    </section>
+            </div>
+        </section>
+    @endif
 
     {{-- 4. Konten Favorit Pengguna --}}
     <section class="mx-auto max-w-6xl px-4 py-6 sm:px-6" id="favorit">

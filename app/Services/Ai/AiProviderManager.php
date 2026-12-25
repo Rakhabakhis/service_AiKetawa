@@ -23,7 +23,7 @@ class AiProviderManager
     ) {}
 
     /**
-     * @param  array{system_prompt?: string, strict_safety?: bool, max_tokens?: int, temperature?: float}  $extraOptions
+     * @param  array{system_prompt?: string, strict_safety?: bool, max_tokens?: int, temperature?: float, timeout_seconds?: int}  $extraOptions
      */
     public function generateJoke(string $userPrompt, ?string $category = null, array $extraOptions = []): AiJokeResult
     {
@@ -40,6 +40,7 @@ class AiProviderManager
             'max_tokens' => (int) ($extraOptions['max_tokens'] ?? $aiConfig['max_tokens']),
             'temperature' => (float) ($extraOptions['temperature'] ?? $aiConfig['temperature']),
             'strict_safety' => (bool) ($extraOptions['strict_safety'] ?? false),
+            'timeout_seconds' => max(5, min(90, (int) ($extraOptions['timeout_seconds'] ?? config('aiketawa.ai.timeout_seconds', 15)))),
         ];
 
         $primaryName = $aiConfig['primary_provider'];

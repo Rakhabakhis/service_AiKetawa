@@ -22,24 +22,36 @@ class QuizzesTable
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('title')
-                    ->label('Judul Kuis')
+                    ->label('Judul Challenge')
                     ->searchable()
                     ->weight('bold'),
+                TextColumn::make('theme')
+                    ->label('Tema')
+                    ->badge()
+                    ->color('gray')
+                    ->placeholder('-'),
                 TextColumn::make('quiz_type')
                     ->label('Tipe')
                     ->badge()
                     ->formatStateUsing(fn (QuizType $state): string => $state->label())
                     ->color(fn (QuizType $state): string => $state->color()),
+                TextColumn::make('points_per_correct')
+                    ->label('Poin/Soal')
+                    ->numeric()
+                    ->suffix(' pt'),
                 TextColumn::make('access_level')
                     ->label('Akses')
                     ->badge()
                     ->formatStateUsing(fn (AccessLevel $state): string => $state->label())
                     ->color(fn (AccessLevel $state): string => $state->color()),
                 TextColumn::make('questions_count')
-                    ->label('Jumlah Soal')
+                    ->label('Soal')
                     ->counts('questions'),
+                IconColumn::make('is_auto_generated')
+                    ->label('AI Auto')
+                    ->boolean(),
                 IconColumn::make('is_published')
-                    ->label('Terbit')
+                    ->label('Tayang')
                     ->boolean(),
                 TextColumn::make('created_at')
                     ->label('Dibuat')

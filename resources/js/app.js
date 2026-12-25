@@ -481,11 +481,13 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('quizPlayer', (quiz) => ({
         quiz,
         currentIndex: 0,
-        answers: [],
+        answersById: {},
+        submitting: false,
         finished: false,
         finalResult: null,
         scoreText: null,
         pointsNotice: null,
+        review: [],
 
         get currentQuestion() {
             return this.quiz.questions[this.currentIndex] ?? null;
@@ -497,8 +499,12 @@ document.addEventListener('alpine:init', () => {
             return Math.round(((this.currentIndex + 1) / total) * 100);
         },
 
-        selectOption(option) {
-            this.answers[this.currentIndex] = option;
+        selectOption(optionIndex) {
+            if (this.submitting || !this.currentQuestion) {
+                return;
+            }
+
+            this.answersById[this.currentQuestion.id] = optionIndex;
 
             if (this.currentIndex < this.quiz.questions.length - 1) {
                 this.currentIndex += 1;
@@ -508,88 +514,81 @@ document.addEventListener('alpine:init', () => {
             this.finishQuiz();
         },
 
-        finishQuiz() {
-            this.finished = true;
-            const results = Array.isArray(this.quiz.results_json) ? this.quiz.results_json : [];
-
-            if (this.quiz.is_personality) {
-                const tally = {};
-                for (const opt of this.answers) {
-                    const key = opt?.result_key;
-                    if (!key) continue;
-                    const weight = Number(opt?.weight ?? 1);
-                    tally[key] = (tally[key] ?? 0) + (Number.isNaN(weight) ? 1 : weight);
-                }
-
-                let topKey = null;
-                let topScore = -Infinity;
-                for (const [key, score] of Object.entries(tally)) {
-                    if (score > topScore) {
-                        topScore = score;
-                        topKey = key;
-                    }
-                }
-
-                this.finalResult = results.find((item) => item.key === topKey) ?? results[0] ?? {
-                    key: topKey ?? 'unik',
-                    title: 'Selera Humormu Unik!',
-                    description: 'Kombinasi jawabanmu bikin AI kami ikutan mikir.',
-                    punchline: 'Coba lempar topikmu sendiri ke Tanya AI!',
-                };
-            } else {
-                const total = this.quiz.questions.length;
-                const score = this.answers.filter((opt) => Boolean(opt?.is_correct)).length;
-                this.scoreText = `${score}/${total}`;
-
-                this.finalResult = results.find((item) => {
-                    const min = Number(item.min_score ?? 0);
-                    const max = Number(item.max_score ?? total);
-                    return score >= min && score <= max;
-                }) ?? {
-                    title: `Skor Kamu ${score}/${total}`,
-                    description: 'Terima kasih sudah bermain kuis di AI Ketawa!',
-                    punchline: 'Masih kurang receh? Lanjut ke Tanya AI yuk.',
-                };
-            }
-
-            window.trackAiKetawaEvent('quiz_completed', {
-                quiz_slug: this.quiz.slug,
-                quiz_type: this.quiz.quiz_type,
-            });
-
-            this.recordCompletionPoints();
-        },
-
-        async recordCompletionPoints() {
+        async finishQuiz() {
+            this.submitting = true;
             this.pointsNotice = null;
+            this.review = [];
+
             try {
-                const res = await fetch(`/api/quizzes/${encodeURIComponent(this.quiz.slug)}/complete`, {
+                const res = await fetch(`/api/quizzes/${encodeURIComponent(this.quiz.slug)}/submit`, {
                     method: 'POST',
-                    headers: { Accept: 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                    },
                     credentials: 'same-origin',
+                    body: JSON.stringify({
+                        answers: this.answersById,
+                    }),
                 });
-                if (!res.ok) {
+
+                const data = await res.json();
+                if (res.ok && data.ok) {
+                    this.scoreText = data.score_text ?? null;
+                    this.finalResult = data.final_result ?? {
+                        title: 'Challenge Selesai!',
+                        description: 'Terima kasih sudah bermain kuis di AI Ketawa!',
+                        punchline: '',
+                    };
+                    this.review = Array.isArray(data.review) ? data.review : [];
+
+                    if (data.already_completed) {
+                        this.pointsNotice = `Mode latihan: paket ini sudah selesai sebelumnya (+${data.previous_points ?? 0} poin tercatat).`;
+                    } else if (data.awarded && data.points_awarded > 0) {
+                        const rankText = data.leaderboard_summary?.rank
+                            ? ` (Peringkat #${data.leaderboard_summary.rank})`
+                            : '';
+                        this.pointsNotice = `+${data.points_awarded} poin Leaderboard tercatat${rankText}!`;
+                    } else if (!this.quiz.is_personality) {
+                        this.pointsNotice = 'Belum ada poin baru diraih di paket ini.';
+                    }
+
+                    window.trackAiKetawaEvent('quiz_completed', {
+                        quiz_slug: this.quiz.slug,
+                        quiz_type: this.quiz.quiz_type,
+                    });
+                    window.dispatchEvent(new CustomEvent('aiketawa:leaderboard-updated'));
+                    this.finished = true;
                     return;
                 }
-                const data = await res.json();
-                if (data.awarded && data.points > 0) {
-                    const rankText = data.leaderboard_summary?.rank
-                        ? ` (Peringkat #${data.leaderboard_summary.rank})`
-                        : '';
-                    this.pointsNotice = `+${data.points} poin leaderboard tercatat${rankText}!`;
-                }
+
+                this.finalResult = {
+                    title: 'Gagal Memproses Jawaban',
+                    description: data.message ?? 'Silakan coba kirim ulang jawabanmu.',
+                    punchline: '',
+                };
+                this.finished = true;
             } catch {
-                // Non-blocking bonus tracking
+                this.finalResult = {
+                    title: 'Koneksi Terputus',
+                    description: 'Gagal mengirim jawaban ke server. Silakan coba mainkan ulang.',
+                    punchline: '',
+                };
+                this.finished = true;
+            } finally {
+                this.submitting = false;
             }
         },
 
         restart() {
             this.currentIndex = 0;
-            this.answers = [];
+            this.answersById = {};
+            this.submitting = false;
             this.finished = false;
             this.finalResult = null;
             this.scoreText = null;
             this.pointsNotice = null;
+            this.review = [];
         },
 
         shareUrl() {

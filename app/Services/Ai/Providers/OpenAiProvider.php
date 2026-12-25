@@ -20,7 +20,7 @@ class OpenAiProvider implements AiProviderInterface
         $apiKey = (string) ($options['api_key'] ?? config('aiketawa.ai.providers.openai.api_key'));
         $model = (string) ($options['model'] ?? config('aiketawa.ai.providers.openai.model', 'gpt-4o-mini'));
         $baseUrl = rtrim((string) ($options['base_url'] ?? config('aiketawa.ai.providers.openai.base_url', 'https://api.openai.com/v1')), '/');
-        $timeout = (int) config('aiketawa.ai.timeout_seconds', 15);
+        $timeout = (int) ($options['timeout_seconds'] ?? config('aiketawa.ai.timeout_seconds', 15));
 
         if ($apiKey === '') {
             return new AiJokeResult(

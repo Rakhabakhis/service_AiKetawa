@@ -51,6 +51,10 @@ class SiteAndAiSettingsPage extends Page
             'auto_daily_jokes_enabled' => $settingService->isAutoDailyJokesEnabled() ? '1' : '0',
             'auto_daily_jokes_publish_mode' => $settingService->getAutoDailyJokesPublishMode(),
             'auto_daily_jokes_featured_mode' => $settingService->getAutoDailyJokesFeaturedMode(),
+            'auto_daily_quiz_enabled' => $settingService->isAutoDailyQuizEnabled() ? '1' : '0',
+            'auto_daily_quiz_publish_mode' => $settingService->getAutoDailyQuizPublishMode(),
+            'auto_daily_quiz_questions_count' => $settingService->getAutoDailyQuizQuestionsCount(),
+            'auto_daily_quiz_points_per_correct' => $settingService->getAutoDailyQuizPointsPerCorrect(),
             'vas_magic_link_auto_login_enabled' => $settingService->isVasMagicLinkAutoLoginEnabled() ? '1' : '0',
             'vas_webhook_secret' => null,
             'vas_callback_url' => (string) ($settingService->getVasCallbackUrl() ?? ''),
@@ -196,6 +200,42 @@ class SiteAndAiSettingsPage extends Page
                             ->helperText('Menentukan joke kategori mana yang otomatis ditandai sebagai kartu Jokes Hari Ini.')
                             ->required(),
                     ]),
+                Section::make('Auto-Generate Paket Challenge Kuis Harian (1 Paket/Hari)')
+                    ->description('Mengatur generator otomatis 1 paket kuis berisikan 10 soal pengetahuan umum per hari serta mode publikasi (langsung tayang atau butuh approval draft).')
+                    ->columns(2)
+                    ->schema([
+                        Select::make('auto_daily_quiz_enabled')
+                            ->label('Status Scheduler Kuis Harian (00:15 WIB)')
+                            ->options([
+                                '1' => 'Aktif (Generate 1 Paket/Hari)',
+                                '0' => 'Nonaktif (Hanya Manual)',
+                            ])
+                            ->required(),
+                        Select::make('auto_daily_quiz_publish_mode')
+                            ->label('Mode Publikasi Paket Kuis AI')
+                            ->options([
+                                'auto_publish' => 'Langsung Tampil (Auto-Publish)',
+                                'draft_review' => 'Masuk Draft / Butuh Approval Admin',
+                            ])
+                            ->helperText('Pilih Draft / Butuh Approval jika tim ingin memeriksa kebenaran kunci jawaban sebelum kuis tayang.')
+                            ->required(),
+                        TextInput::make('auto_daily_quiz_questions_count')
+                            ->label('Jumlah Soal per Paket Harian (5–20)')
+                            ->numeric()
+                            ->minValue(5)
+                            ->maxValue(20)
+                            ->default(10)
+                            ->suffix('soal')
+                            ->required(),
+                        TextInput::make('auto_daily_quiz_points_per_correct')
+                            ->label('Poin per Jawaban Benar (1–10)')
+                            ->numeric()
+                            ->minValue(1)
+                            ->maxValue(10)
+                            ->default(1)
+                            ->suffix('poin/soal')
+                            ->required(),
+                    ]),
                 Section::make('Integrasi VAS, Webhook & Magic Link')
                     ->description('Pengaturan API trigger VAS Dashboard, signature HMAC-SHA256, serta fitur auto-login Magic Link (?token=KODE).')
                     ->columns(2)
@@ -318,6 +358,10 @@ class SiteAndAiSettingsPage extends Page
             'auto_daily_jokes_enabled' => (string) ($state['auto_daily_jokes_enabled'] ?? '1'),
             'auto_daily_jokes_publish_mode' => (string) ($state['auto_daily_jokes_publish_mode'] ?? 'auto_publish'),
             'auto_daily_jokes_featured_mode' => (string) ($state['auto_daily_jokes_featured_mode'] ?? 'rotate_one'),
+            'auto_daily_quiz_enabled' => (string) ($state['auto_daily_quiz_enabled'] ?? '1'),
+            'auto_daily_quiz_publish_mode' => (string) ($state['auto_daily_quiz_publish_mode'] ?? 'auto_publish'),
+            'auto_daily_quiz_questions_count' => (string) max(5, min(20, (int) ($state['auto_daily_quiz_questions_count'] ?? 10))),
+            'auto_daily_quiz_points_per_correct' => (string) max(1, min(10, (int) ($state['auto_daily_quiz_points_per_correct'] ?? 1))),
             'vas_magic_link_auto_login_enabled' => (string) ($state['vas_magic_link_auto_login_enabled'] ?? '1'),
             'vas_callback_url' => trim((string) ($state['vas_callback_url'] ?? '')),
             'vas_allowed_ips' => trim((string) ($state['vas_allowed_ips'] ?? '')),

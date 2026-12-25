@@ -28,6 +28,9 @@ Route::get('/leaderboard', [LeaderboardController::class, 'index'])
 Route::post('/leaderboard/nickname', [LeaderboardController::class, 'updateNickname'])
     ->middleware(['global.access', 'throttle:token-verify']);
 
+Route::post('/quizzes/{slug}/submit', [LeaderboardController::class, 'submitQuiz'])
+    ->middleware(['global.access', 'throttle:joke-like']);
+
 Route::post('/quizzes/{slug}/complete', [LeaderboardController::class, 'completeQuiz'])
     ->middleware(['global.access', 'throttle:joke-like']);
 

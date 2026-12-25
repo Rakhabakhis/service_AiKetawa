@@ -21,7 +21,7 @@ class GeminiProvider implements AiProviderInterface
         $apiKey = (string) ($options['api_key'] ?? config('aiketawa.ai.providers.gemini.api_key'));
         $model = (string) ($options['model'] ?? config('aiketawa.ai.providers.gemini.model', 'gemini-2.5-flash'));
         $baseUrl = rtrim((string) ($options['base_url'] ?? config('aiketawa.ai.providers.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta')), '/');
-        $timeout = (int) config('aiketawa.ai.timeout_seconds', 15);
+        $timeout = (int) ($options['timeout_seconds'] ?? config('aiketawa.ai.timeout_seconds', 15));
 
         if ($apiKey === '') {
             return new AiJokeResult(

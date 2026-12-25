@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Filament\Pages\HomepageSettingsPage;
 use App\Http\Controllers\Controller;
+use App\Models\QuizAttempt;
 use App\Services\Content\PublicContentCacheService;
 use App\Services\Content\PublicJokeQuotaService;
 use App\Services\Content\SiteSettingService;
@@ -70,6 +71,18 @@ class LandingController extends Controller
         }
         $publicJokeQuota = $activeToken ? null : $this->publicJokeQuotaService->status($request);
         $publicCategoryQuota = $activeToken ? null : $this->publicJokeQuotaService->ensureInitialCategory($request, $defaultCategoryId);
+        $completedQuizMap = ($activeToken && filled($activeToken->subscriber_hash))
+            ? QuizAttempt::query()
+                ->where('subscriber_hash', $activeToken->subscriber_hash)
+                ->get(['quiz_id', 'correct_count', 'total_questions', 'points_awarded'])
+                ->keyBy('quiz_id')
+                ->map(static fn (QuizAttempt $attempt): array => [
+                    'correct_count' => $attempt->correct_count,
+                    'total_questions' => $attempt->total_questions,
+                    'points_awarded' => $attempt->points_awarded,
+                ])
+                ->all()
+            : [];
 
         return view('pages.home', [
             'categories' => $categories,
@@ -77,10 +90,12 @@ class LandingController extends Controller
             'dailyJokes' => $dailyJokes['featured'],
             'favoriteJokes' => $dailyJokes['favorites'],
             'quizzes' => $quizzes,
+            'completedQuizMap' => $completedQuizMap,
             'activeToken' => $activeToken,
             'publicJokeQuota' => $publicJokeQuota,
             'publicCategoryQuota' => $publicCategoryQuota,
             'quizRequiresToken' => $this->settingService->isQuizTokenRequired(),
+            'homeQuizHook' => $this->settingService->getHomeQuizHookConfig(),
             'packageInfo' => $packageInfo,
             'leaderboardEnabled' => $this->leaderboardService->isEnabled(),
             'leaderboardPeriod' => $leaderboardPeriod,

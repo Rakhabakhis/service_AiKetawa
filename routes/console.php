@@ -15,6 +15,11 @@ Schedule::command('jokes:daily-fallback')
     ->timezone('Asia/Jakarta')
     ->withoutOverlapping();
 
+Schedule::command('quizzes:daily-generate')
+    ->dailyAt('00:15')
+    ->timezone('Asia/Jakarta')
+    ->withoutOverlapping();
+
 Schedule::command('logs:anonymize-ips')
     ->dailyAt('02:00')
     ->timezone('Asia/Jakarta')

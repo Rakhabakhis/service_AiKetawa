@@ -27,7 +27,7 @@ class QuizForm
                 ->columns(2)
                 ->schema([
                     TextInput::make('title')
-                        ->label('Judul Kuis')
+                        ->label('Judul Kuis / Challenge')
                         ->required()
                         ->maxLength(200)
                         ->live(onBlur: true)
@@ -37,6 +37,18 @@ class QuizForm
                         ->required()
                         ->maxLength(160)
                         ->unique(ignoreRecord: true),
+                    TextInput::make('theme')
+                        ->label('Tema / Topik Paket')
+                        ->placeholder('Contoh: Pengetahuan Umum, Sains, Nusantara')
+                        ->maxLength(80),
+                    TextInput::make('points_per_correct')
+                        ->label('Poin per Jawaban Benar')
+                        ->numeric()
+                        ->minValue(1)
+                        ->maxValue(10)
+                        ->default(1)
+                        ->suffix('poin/soal')
+                        ->required(),
                     Select::make('quiz_type')
                         ->label('Tipe Kuis')
                         ->options(collect(QuizType::cases())->mapWithKeys(fn (QuizType $case) => [$case->value => $case->label()])->all())
@@ -46,7 +58,7 @@ class QuizForm
                     Select::make('access_level')
                         ->label('Hak Akses')
                         ->options(collect(AccessLevel::cases())->mapWithKeys(fn (AccessLevel $case) => [$case->value => $case->label()])->all())
-                        ->default(AccessLevel::Public->value)
+                        ->default(AccessLevel::TokenActive->value)
                         ->required(),
                     Textarea::make('description')
                         ->label('Deskripsi Singkat')

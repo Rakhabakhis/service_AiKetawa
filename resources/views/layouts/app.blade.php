@@ -69,28 +69,49 @@
             </a>
 
             {{-- Desktop Navigation Links --}}
-            <nav aria-label="Navigasi utama" class="hidden md:flex items-center gap-1">
+            <nav aria-label="Navigasi utama" class="hidden md:flex items-center gap-1.5">
                 <a
                     href="{{ route('home') }}"
+                    @if (request()->routeIs('home')) aria-current="page" @endif
                     @class([
-                        'inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-bold transition-colors',
-                        'bg-primary-fixed text-primary' => request()->routeIs('home'),
-                        'text-on-surface-variant hover:bg-surface-container hover:text-primary' => ! request()->routeIs('home'),
+                        'inline-flex min-h-10 items-center rounded-full px-3.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                        'bg-primary-fixed text-primary font-bold shadow-2xs ring-1 ring-primary/15' => request()->routeIs('home'),
+                        'text-on-surface-variant font-semibold hover:bg-surface-container-low hover:text-primary' => ! request()->routeIs('home'),
                     ])
                 >
                     Beranda
                 </a>
-                <a href="{{ route('home') }}#jokes-hari-ini" class="inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-primary transition-colors">
-                    Jokes Hari Ini
+                <a
+                    href="{{ route('jokes.index') }}"
+                    @if (request()->routeIs('jokes.*')) aria-current="page" @endif
+                    @class([
+                        'inline-flex min-h-10 items-center rounded-full px-3.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                        'bg-primary-fixed text-primary font-bold shadow-2xs ring-1 ring-primary/15' => request()->routeIs('jokes.*'),
+                        'text-on-surface-variant font-semibold hover:bg-surface-container-low hover:text-primary' => ! request()->routeIs('jokes.*'),
+                    ])
+                >
+                    Jokes
                 </a>
-                <a href="{{ route('home') }}#kuis" class="inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-primary transition-colors">
+                <a
+                    href="{{ route('quizzes.index') }}"
+                    @if (request()->routeIs('quizzes.*')) aria-current="page" @endif
+                    @class([
+                        'inline-flex min-h-10 items-center rounded-full px-3.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                        'bg-primary-fixed text-primary font-bold shadow-2xs ring-1 ring-primary/15' => request()->routeIs('quizzes.*'),
+                        'text-on-surface-variant font-semibold hover:bg-surface-container-low hover:text-primary' => ! request()->routeIs('quizzes.*'),
+                    ])
+                >
                     Kuis
                 </a>
-                <a href="{{ route('faq') }}" @class([
-                    'inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-semibold transition-colors',
-                    'bg-primary-fixed text-primary font-bold' => request()->routeIs('faq'),
-                    'text-on-surface-variant hover:bg-surface-container hover:text-primary' => ! request()->routeIs('faq'),
-                ])>
+                <a
+                    href="{{ route('faq') }}"
+                    @if (request()->routeIs('faq')) aria-current="page" @endif
+                    @class([
+                        'inline-flex min-h-10 items-center rounded-full px-3.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                        'bg-primary-fixed text-primary font-bold shadow-2xs ring-1 ring-primary/15' => request()->routeIs('faq'),
+                        'text-on-surface-variant font-semibold hover:bg-surface-container-low hover:text-primary' => ! request()->routeIs('faq'),
+                    ])
+                >
                     FAQ &amp; Paket
                 </a>
             </nav>
@@ -171,66 +192,85 @@
     {{-- Mobile Floating Bottom Navigation Bar (< md only) --}}
     <nav
         aria-label="Navigasi bawah"
-        class="md:hidden fixed bottom-3 left-3 right-3 mx-auto max-w-md z-40 rounded-full bg-surface-container-low/95 backdrop-blur-md shadow-lg border border-outline-variant/40 px-2 py-1.5 flex items-center justify-between"
-        style="padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));"
+        class="md:hidden fixed bottom-3 left-3 right-3 mx-auto max-w-md z-40 rounded-3xl bg-surface-container-low/95 backdrop-blur-md shadow-lg border border-outline-variant/45 px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] grid grid-cols-5 items-center gap-1"
     >
         <a
             href="{{ route('home') }}"
+            @if (request()->routeIs('home')) aria-current="page" @endif
             @class([
-                'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-3 py-1.5 text-[11px] transition-colors',
-                'bg-surface-container-lowest text-primary font-bold shadow-xs' => request()->routeIs('home'),
-                'text-on-surface-variant font-semibold hover:text-primary' => ! request()->routeIs('home'),
+                'relative flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[10px] sm:text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                'bg-surface-container-lowest text-primary font-bold shadow-xs ring-1 ring-primary/15' => request()->routeIs('home'),
+                'text-on-surface-variant font-semibold hover:bg-white/60 hover:text-primary' => ! request()->routeIs('home'),
             ])
         >
-            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ request()->routeIs('home') ? '2.3' : '1.9' }}" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/>
             </svg>
-            <span>Beranda</span>
+            <span class="truncate">Beranda</span>
+            @if (request()->routeIs('home'))
+                <span aria-hidden="true" class="h-0.5 w-4 rounded-full bg-primary"></span>
+            @endif
         </a>
 
         <a
-            href="{{ route('home') }}#jokes-hari-ini"
-            class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-primary transition-colors"
+            href="{{ route('jokes.index') }}"
+            @if (request()->routeIs('jokes.*')) aria-current="page" @endif
+            @class([
+                'relative flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[10px] sm:text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                'bg-surface-container-lowest text-primary font-bold shadow-xs ring-1 ring-primary/15' => request()->routeIs('jokes.*'),
+                'text-on-surface-variant font-semibold hover:bg-white/60 hover:text-primary' => ! request()->routeIs('jokes.*'),
+            ])
         >
-            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ request()->routeIs('jokes.*') ? '2.3' : '1.9' }}" aria-hidden="true">
                 <circle cx="12" cy="12" r="9"/>
                 <path stroke-linecap="round" d="M8.5 14.5c.8 1.5 2.1 2.2 3.5 2.2s2.7-.7 3.5-2.2"/>
                 <circle cx="9" cy="10" r="1" fill="currentColor"/>
                 <circle cx="15" cy="10" r="1" fill="currentColor"/>
             </svg>
-            <span>Jokes</span>
+            <span class="truncate">Jokes</span>
+            @if (request()->routeIs('jokes.*'))
+                <span aria-hidden="true" class="h-0.5 w-4 rounded-full bg-primary"></span>
+            @endif
         </a>
 
         <a
             href="{{ route('home') }}#tanya-ai-hero"
             @click="if (document.getElementById('ai-prompt-input')) { setTimeout(() => document.getElementById('ai-prompt-input').focus(), 200); }"
-            class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full bg-primary px-4 py-2 -mt-5 text-on-primary font-bold shadow-lg active:scale-95 transition-transform whitespace-nowrap"
+            class="relative z-10 flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-2xl bg-primary px-1 py-1.5 -mt-4 text-on-primary font-bold shadow-md ring-4 ring-surface-container-low transition hover:bg-primary-container active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-container"
         >
-            <svg class="h-5 w-5 text-secondary-container" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <svg class="h-5 w-5 shrink-0 text-secondary-container" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2zm7 12 1 2.8L23 18l-3 1.2L19 22l-1-2.8L15 18l3-1.2L19 14z"/>
             </svg>
-            <span class="text-[11px] leading-none">Tanya AI</span>
+            <span class="whitespace-nowrap text-[10px] leading-none sm:text-[11px]">Tanya AI</span>
         </a>
 
         <a
-            href="{{ route('home') }}#kuis"
-            class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-primary transition-colors"
+            href="{{ route('quizzes.index') }}"
+            @if (request()->routeIs('quizzes.*')) aria-current="page" @endif
+            @class([
+                'relative flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[10px] sm:text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                'bg-surface-container-lowest text-primary font-bold shadow-xs ring-1 ring-primary/15' => request()->routeIs('quizzes.*'),
+                'text-on-surface-variant font-semibold hover:bg-white/60 hover:text-primary' => ! request()->routeIs('quizzes.*'),
+            ])
         >
-            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ request()->routeIs('quizzes.*') ? '2.3' : '1.9' }}" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z"/>
             </svg>
-            <span>Kuis</span>
+            <span class="truncate">Kuis</span>
+            @if (request()->routeIs('quizzes.*'))
+                <span aria-hidden="true" class="h-0.5 w-4 rounded-full bg-primary"></span>
+            @endif
         </a>
 
         <button
             type="button"
             @click="token ? openStatusModal() : openTokenModal()"
-            class="flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold text-on-surface-variant hover:text-primary transition-colors"
+            class="relative flex min-h-12 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[10px] sm:text-[11px] font-semibold text-on-surface-variant hover:bg-white/60 hover:text-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
-            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="m9 12 2 2 4-4m5.618-4.016A11.955 11.955 0 0 1 12 2.944a11.955 11.955 0 0 1-8.618 3.04A12.02 12.02 0 0 0 3 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016Z"/>
             </svg>
-            <span>Status</span>
+            <span class="truncate">Status</span>
         </button>
     </nav>
 

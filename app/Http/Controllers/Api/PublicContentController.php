@@ -182,11 +182,13 @@ class PublicContentController extends Controller
                 'id' => $quiz['id'],
                 'slug' => $quiz['slug'],
                 'title' => $quiz['title'],
+                'theme' => $quiz['theme'] ?? null,
                 'description' => $quiz['description'],
                 'quiz_type' => $quiz['quiz_type'],
+                'points_per_correct' => $quiz['points_per_correct'] ?? 1,
                 'access_level' => $quiz['access_level'],
                 'results_json' => $quiz['results_json'],
-                'questions' => $quiz['questions'],
+                'questions' => PublicContentCacheService::stripAnswerKeys($quiz['questions'] ?? []),
             ],
         ]);
     }

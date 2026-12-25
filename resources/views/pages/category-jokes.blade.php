@@ -7,11 +7,11 @@
 <section class="mx-auto max-w-6xl px-4 pt-6 pb-10 sm:px-6">
     <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-            <a href="{{ route('home') }}#jokes-hari-ini" class="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline mb-2">
+            <a href="{{ route('jokes.index') }}" class="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline mb-2">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/>
                 </svg>
-                <span>Kembali ke Beranda</span>
+                <span>Semua Kategori Jokes</span>
             </a>
             <h1 class="font-display text-2xl font-extrabold tracking-tight text-on-surface sm:text-3xl">
                 Jokes {{ $category->name }}

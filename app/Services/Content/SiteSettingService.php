@@ -147,6 +147,36 @@ class SiteSettingService
             : 'rotate_one';
     }
 
+    public function isAutoDailyQuizEnabled(): bool
+    {
+        $raw = $this->get('auto_daily_quiz_enabled', '1');
+
+        return in_array(mb_strtolower((string) $raw), ['1', 'true', 'yes', 'on'], true);
+    }
+
+    public function getAutoDailyQuizPublishMode(): string
+    {
+        $mode = (string) $this->get('auto_daily_quiz_publish_mode', 'auto_publish');
+
+        return in_array($mode, ['auto_publish', 'draft_review'], true) ? $mode : 'auto_publish';
+    }
+
+    public function getAutoDailyQuizQuestionsCount(): int
+    {
+        $raw = $this->get('auto_daily_quiz_questions_count', '10');
+        $val = is_numeric($raw) ? (int) $raw : 10;
+
+        return max(5, min(20, $val));
+    }
+
+    public function getAutoDailyQuizPointsPerCorrect(): int
+    {
+        $raw = $this->get('auto_daily_quiz_points_per_correct', '1');
+        $val = is_numeric($raw) ? (int) $raw : 1;
+
+        return max(1, min(10, $val));
+    }
+
     public function isVasMagicLinkAutoLoginEnabled(): bool
     {
         $raw = $this->get('vas_magic_link_auto_login_enabled', '1');
@@ -248,6 +278,27 @@ class SiteSettingService
             'billing_note' => trim((string) $this->get('premium_popup_billing_note', '')) ?: 'Langganan mudah melalui pulsa Telkomsel (DCB)',
             'cta_label' => trim((string) $this->get('premium_popup_cta_label', '')) ?: 'Aktifkan Sekarang',
             'terms_label' => trim((string) $this->get('premium_popup_terms_label', '')) ?: 'Lihat detail harga & ketentuan >',
+        ];
+    }
+
+    /**
+     * @return array{enabled: bool, badge: string, title: string, subtitle: string, cta_label: string, preview_count: int}
+     */
+    public function getHomeQuizHookConfig(): array
+    {
+        $rawEnabled = $this->get('home_quiz_hook_enabled', '1');
+        $enabled = in_array(mb_strtolower((string) $rawEnabled), ['1', 'true', 'yes', 'on'], true);
+
+        $rawCount = $this->get('home_quiz_preview_count', '2');
+        $previewCount = is_numeric($rawCount) ? max(0, min(3, (int) $rawCount)) : 2;
+
+        return [
+            'enabled' => $enabled,
+            'badge' => trim((string) $this->get('home_quiz_hook_badge', '')) ?: '🏆 Challenge Berhadiah Poin',
+            'title' => trim((string) $this->get('home_quiz_hook_title', '')) ?: 'Uji Wawasan & Kumpulkan Poin Leaderboard!',
+            'subtitle' => trim((string) $this->get('home_quiz_hook_subtitle', '')) ?: 'Pilih paket Challenge seru. Setiap jawaban benar langsung menjadi poin Leaderboard (tanpa potong kuota AI).',
+            'cta_label' => trim((string) $this->get('home_quiz_hook_cta_label', '')) ?: 'Lihat Semua Paket Challenge Kuis',
+            'preview_count' => $previewCount,
         ];
     }
 

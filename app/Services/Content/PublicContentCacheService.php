@@ -197,11 +197,15 @@ class PublicContentCacheService
                     'id' => $quiz->id,
                     'slug' => $quiz->slug,
                     'title' => $quiz->title,
+                    'theme' => $quiz->theme,
                     'description' => $quiz->description,
                     'quiz_type' => $quiz->quiz_type->value,
                     'quiz_type_label' => $quiz->quiz_type->label(),
+                    'points_per_correct' => max(1, (int) $quiz->points_per_correct),
                     'access_level' => $quiz->access_level->value,
                     'is_public' => $quiz->access_level === AccessLevel::Public,
+                    'is_auto_generated' => (bool) $quiz->is_auto_generated,
+                    'generated_for_date' => $quiz->generated_for_date?->toDateString(),
                     'questions_count' => (int) $quiz->questions_count,
                 ])
                 ->all(),
@@ -231,11 +235,15 @@ class PublicContentCacheService
                     'id' => $quiz->id,
                     'slug' => $quiz->slug,
                     'title' => $quiz->title,
+                    'theme' => $quiz->theme,
                     'description' => $quiz->description,
                     'quiz_type' => $quiz->quiz_type->value,
                     'quiz_type_label' => $quiz->quiz_type->label(),
+                    'points_per_correct' => max(1, (int) $quiz->points_per_correct),
                     'access_level' => $quiz->access_level->value,
                     'is_token_active' => $quiz->access_level === AccessLevel::TokenActive,
+                    'is_auto_generated' => (bool) $quiz->is_auto_generated,
+                    'generated_for_date' => $quiz->generated_for_date?->toDateString(),
                     'results_json' => $quiz->results_json ?? [],
                     'questions' => $quiz->questions->map(fn ($question): array => [
                         'id' => $question->id,
@@ -246,6 +254,34 @@ class PublicContentCacheService
                 ];
             },
         );
+    }
+
+    /**
+     * Removes answer key flags (`is_correct`) before sending quiz questions to browser or public APIs.
+     *
+     * @param  array<int, array<string, mixed>>  $questions
+     * @return list<array<string, mixed>>
+     */
+    public static function stripAnswerKeys(array $questions): array
+    {
+        return array_values(array_map(static function (array $q): array {
+            $opts = is_array($q['options_json'] ?? null) ? $q['options_json'] : [];
+            $sanitizedOpts = array_values(array_map(static function (mixed $opt): array {
+                if (! is_array($opt)) {
+                    return ['label' => (string) $opt];
+                }
+                unset($opt['is_correct']);
+
+                return $opt;
+            }, $opts));
+
+            return [
+                'id' => $q['id'],
+                'question_text' => $q['question_text'],
+                'options_json' => $sanitizedOpts,
+                'order_index' => $q['order_index'] ?? 0,
+            ];
+        }, $questions));
     }
 
     public function resolveScheduleAwareTtl(int $defaultSeconds = 3600): int

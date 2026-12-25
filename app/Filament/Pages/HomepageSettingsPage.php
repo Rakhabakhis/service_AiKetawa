@@ -45,6 +45,7 @@ class HomepageSettingsPage extends Page
     {
         $premium = $settingService->getPremiumPopupConfig();
         $promo = $settingService->getLeaderboardPromoConfig();
+        $quizHook = $settingService->getHomeQuizHookConfig();
 
         $this->form->fill([
             'hero_image_path' => $settingService->get('hero_image_path'),
@@ -53,6 +54,12 @@ class HomepageSettingsPage extends Page
             'hero_title' => $settingService->get('hero_title') ?: self::DEFAULT_HERO_TITLE,
             'hero_subtitle' => $settingService->get('hero_subtitle') ?: self::DEFAULT_HERO_SUBTITLE,
             'hero_prompt_placeholder' => $settingService->get('hero_prompt_placeholder') ?: self::DEFAULT_HERO_PLACEHOLDER,
+            'home_quiz_hook_enabled' => $quizHook['enabled'] ? '1' : '0',
+            'home_quiz_hook_badge' => $quizHook['badge'],
+            'home_quiz_hook_title' => $quizHook['title'],
+            'home_quiz_hook_subtitle' => $quizHook['subtitle'],
+            'home_quiz_hook_cta_label' => $quizHook['cta_label'],
+            'home_quiz_preview_count' => (string) $quizHook['preview_count'],
             'premium_popup_title' => $premium['title'],
             'premium_popup_subtitle' => $premium['subtitle'],
             'premium_popup_benefits' => implode("\n", $premium['benefits']),
@@ -127,6 +134,46 @@ class HomepageSettingsPage extends Page
                             ->rows(2)
                             ->maxLength(260)
                             ->live(onBlur: true)
+                            ->columnSpanFull()
+                            ->required(),
+                    ]),
+                Section::make('Hook & Teaser Kuis di Beranda')
+                    ->description('Atur seberapa banyak paket kuis yang dipratinjau di beranda (sisanya diarahkan ke halaman Kuis).')
+                    ->columns(2)
+                    ->schema([
+                        Select::make('home_quiz_hook_enabled')
+                            ->label('Tampilkan Section Kuis di Beranda')
+                            ->options([
+                                '1' => 'Aktif',
+                                '0' => 'Nonaktif',
+                            ])
+                            ->required(),
+                        Select::make('home_quiz_preview_count')
+                            ->label('Jumlah Paket Preview di Beranda')
+                            ->options([
+                                '0' => '0 (Hanya Banner Hook — langsung ke /kuis)',
+                                '1' => '1 Paket Preview Ringkas',
+                                '2' => '2 Paket Preview Ringkas (Disarankan)',
+                                '3' => '3 Paket Preview Ringkas',
+                            ])
+                            ->required(),
+                        TextInput::make('home_quiz_hook_badge')
+                            ->label('Teks Badge Hook Kuis')
+                            ->maxLength(60)
+                            ->required(),
+                        TextInput::make('home_quiz_hook_cta_label')
+                            ->label('Teks Tombol Menuju Halaman Kuis')
+                            ->maxLength(60)
+                            ->required(),
+                        TextInput::make('home_quiz_hook_title')
+                            ->label('Judul Ajakan Hook Kuis')
+                            ->maxLength(120)
+                            ->columnSpanFull()
+                            ->required(),
+                        Textarea::make('home_quiz_hook_subtitle')
+                            ->label('Subjudul / Deskripsi Hook Kuis')
+                            ->rows(2)
+                            ->maxLength(220)
                             ->columnSpanFull()
                             ->required(),
                     ]),
@@ -274,6 +321,12 @@ class HomepageSettingsPage extends Page
             'hero_title' => trim((string) ($state['hero_title'] ?? self::DEFAULT_HERO_TITLE)) ?: self::DEFAULT_HERO_TITLE,
             'hero_subtitle' => trim((string) ($state['hero_subtitle'] ?? self::DEFAULT_HERO_SUBTITLE)) ?: self::DEFAULT_HERO_SUBTITLE,
             'hero_prompt_placeholder' => trim((string) ($state['hero_prompt_placeholder'] ?? self::DEFAULT_HERO_PLACEHOLDER)) ?: self::DEFAULT_HERO_PLACEHOLDER,
+            'home_quiz_hook_enabled' => (string) ($state['home_quiz_hook_enabled'] ?? '1'),
+            'home_quiz_hook_badge' => trim((string) ($state['home_quiz_hook_badge'] ?? '🏆 Challenge Berhadiah Poin')),
+            'home_quiz_hook_title' => trim((string) ($state['home_quiz_hook_title'] ?? 'Uji Wawasan & Kumpulkan Poin Leaderboard!')),
+            'home_quiz_hook_subtitle' => trim((string) ($state['home_quiz_hook_subtitle'] ?? 'Pilih paket Challenge seru. Setiap jawaban benar langsung menjadi poin Leaderboard (tanpa potong kuota AI).')),
+            'home_quiz_hook_cta_label' => trim((string) ($state['home_quiz_hook_cta_label'] ?? 'Lihat Semua Paket Challenge Kuis')),
+            'home_quiz_preview_count' => (string) max(0, min(3, (int) ($state['home_quiz_preview_count'] ?? 2))),
             'premium_popup_title' => trim((string) ($state['premium_popup_title'] ?? 'Fitur Premium')),
             'premium_popup_subtitle' => trim((string) ($state['premium_popup_subtitle'] ?? 'Nikmati lebih banyak tawa dengan AI Ketawa Premium!')),
             'premium_popup_benefits' => trim((string) ($state['premium_popup_benefits'] ?? '')),
